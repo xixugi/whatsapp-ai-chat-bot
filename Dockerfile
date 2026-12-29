@@ -11,6 +11,7 @@ ENV NODE_ENV=production
 COPY --from=build /app/package.json /app/bun.lock ./
 RUN bun install --frozen-lockfile --production
 COPY --from=build /app/dist ./dist
+COPY --from=build /app/node_modules/baileys-core/dist/wasm ./dist/wasm
 COPY --from=build /app/migrations ./migrations
 RUN mkdir -p data/whatsapp-auth && chown -R bun:bun /app
 USER bun
