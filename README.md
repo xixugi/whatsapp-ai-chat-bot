@@ -2,10 +2,16 @@
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-GitHub_Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/xixugi)
 [![Donate](https://img.shields.io/badge/Donate-Support_This_Project-ff6b35?logo=heart&logoColor=white)](https://github.com/sponsors/xixugi)
+[![Open Source](https://img.shields.io/badge/Open_Source-MIT_License-2ea44f?logo=opensourceinitiative&logoColor=white)](https://github.com/xixugi/whatsapp-ai-chat-bot)
+[![Source Code](https://img.shields.io/badge/Source_Code-GitHub-181717?logo=github&logoColor=white)](https://github.com/xixugi/whatsapp-ai-chat-bot)
 
 A multi-tenant WhatsApp AI takeover application with a human-first workflow.
 Users control when AI replies, while each account keeps its own WhatsApp
 session, conversations, settings, encrypted Gemini key, and takeover state.
+
+This is an **open-source MIT-licensed project**. View, fork, and contribute to
+the source code at
+[github.com/xixugi/whatsapp-ai-chat-bot](https://github.com/xixugi/whatsapp-ai-chat-bot).
 
 ## Documentation
 

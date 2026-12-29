@@ -6,6 +6,8 @@ import { AiChatBubble } from "../components/AiChatBubble.js";
 import { LanguageToggle, useI18n } from "../lib/i18n.js";
 import { BrandLogo } from "../components/BrandLogo.js";
 
+const SOURCE_CODE_URL = "https://github.com/xixugi/whatsapp-ai-chat-bot";
+
 type Availability = "idle" | "checking" | "available" | "taken";
 
 function passwordRules(password: string, language: "id" | "en" = "id") {
@@ -246,6 +248,10 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
           <span className="flex items-center gap-2"><Icon name="check" className="size-4 text-success" /> {t("qrFeature")}</span>
           <span className="flex items-center gap-2"><Icon name="key" className="size-4 text-success" /> {t("keyFeature")}</span>
           <span className="flex items-center gap-2"><Icon name="chat" className="size-4 text-success" /> {t("controlFeature")}</span>
+          <a className="flex items-center gap-2 transition-colors hover:text-neutral-content" href={SOURCE_CODE_URL} target="_blank" rel="noreferrer">
+            <Icon name="check" className="size-4 text-success" />
+            {language === "id" ? "Open source · Lihat kode" : "Open source · View code"}
+          </a>
         </div>
       </section>
 
@@ -255,7 +261,14 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
             <BrandLogo />
             <div><strong className="block">Wabot</strong><span className="block text-[10px] text-base-content/45">Human-first assistant</span></div>
           </a>
-          <LanguageToggle compact />
+          <div className="flex items-center gap-2">
+            <a className="btn btn-ghost btn-xs gap-1.5" href={SOURCE_CODE_URL} target="_blank" rel="noreferrer">
+              <Icon name="arrow" className="size-3.5" />
+              <span className="max-sm:hidden">{language === "id" ? "Source code" : "Source code"}</span>
+              <span className="sm:hidden">GitHub</span>
+            </a>
+            <LanguageToggle compact />
+          </div>
         </div>
 
         <div className="mx-auto my-auto w-full max-w-md py-12 lg:py-8">
@@ -628,7 +641,12 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
         </div>
         <div className="flex items-center justify-between text-[10px] text-base-content/40">
           <span>© 2026 Wabot</span>
-          <a className="link-hover" href="mailto:support@xixugi.io">{t("needHelp")}</a>
+          <div className="flex items-center gap-4">
+            <a className="link-hover" href={SOURCE_CODE_URL} target="_blank" rel="noreferrer">
+              {language === "id" ? "Open source · MIT" : "Open source · MIT"}
+            </a>
+            <a className="link-hover" href="mailto:support@xixugi.io">{t("needHelp")}</a>
+          </div>
         </div>
       </section>
     </div>
