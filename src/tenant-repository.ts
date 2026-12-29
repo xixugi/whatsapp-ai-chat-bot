@@ -403,6 +403,7 @@ export class TenantRepository {
     const result = await this.pool.query<TenantSettings>(
       `SELECT gemini_api_key_encrypted AS "geminiApiKeyEncrypted",
         gemini_model AS "geminiModel", system_prompt AS "systemPrompt",
+        away_context AS "awayContext",
         global_ai_enabled AS "globalAiEnabled",
         auto_pause_on_human_reply AS "autoPauseOnHumanReply",
         allow_groups AS "allowGroups",
@@ -431,6 +432,7 @@ export class TenantRepository {
       geminiApiKeyEncrypted?: string | null;
       geminiModel?: string;
       systemPrompt?: string;
+      awayContext?: string;
       globalAiEnabled?: boolean;
       autoPauseOnHumanReply?: boolean;
       allowGroups?: boolean;
@@ -451,19 +453,20 @@ export class TenantRepository {
         gemini_api_key_encrypted = COALESCE($2, gemini_api_key_encrypted),
         gemini_model = COALESCE($3, gemini_model),
         system_prompt = COALESCE($4, system_prompt),
-        global_ai_enabled = COALESCE($5, global_ai_enabled),
-        auto_pause_on_human_reply = COALESCE($6, auto_pause_on_human_reply),
-        allow_groups = COALESCE($7, allow_groups),
-        message_debounce_ms = COALESCE($8, message_debounce_ms),
-        max_context_messages = COALESCE($9, max_context_messages),
-        message_retention_days = COALESCE($10, message_retention_days),
-        allowed_jids = COALESCE($11, allowed_jids),
-        safe_mode_enabled = COALESCE($12, safe_mode_enabled),
-        timezone = COALESCE($13, timezone),
-        schedule_enabled = COALESCE($14, schedule_enabled),
-        schedule = COALESCE($15::jsonb, schedule),
-        daily_ai_requests_limit = COALESCE($16, daily_ai_requests_limit),
-        daily_ai_tokens_limit = COALESCE($17, daily_ai_tokens_limit),
+        away_context = COALESCE($5, away_context),
+        global_ai_enabled = COALESCE($6, global_ai_enabled),
+        auto_pause_on_human_reply = COALESCE($7, auto_pause_on_human_reply),
+        allow_groups = COALESCE($8, allow_groups),
+        message_debounce_ms = COALESCE($9, message_debounce_ms),
+        max_context_messages = COALESCE($10, max_context_messages),
+        message_retention_days = COALESCE($11, message_retention_days),
+        allowed_jids = COALESCE($12, allowed_jids),
+        safe_mode_enabled = COALESCE($13, safe_mode_enabled),
+        timezone = COALESCE($14, timezone),
+        schedule_enabled = COALESCE($15, schedule_enabled),
+        schedule = COALESCE($16::jsonb, schedule),
+        daily_ai_requests_limit = COALESCE($17, daily_ai_requests_limit),
+        daily_ai_tokens_limit = COALESCE($18, daily_ai_tokens_limit),
         gemini_last_tested_at = CASE
           WHEN $2 IS NOT NULL OR ($3 IS NOT NULL AND $3 IS DISTINCT FROM gemini_model)
           THEN NULL ELSE gemini_last_tested_at END,
@@ -474,6 +477,7 @@ export class TenantRepository {
         values.geminiApiKeyEncrypted,
         values.geminiModel,
         values.systemPrompt,
+        values.awayContext,
         values.globalAiEnabled,
         values.autoPauseOnHumanReply,
         values.allowGroups,

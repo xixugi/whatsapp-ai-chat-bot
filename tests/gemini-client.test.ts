@@ -4,7 +4,12 @@ import {
   detectReplyLanguage,
 } from "../src/gemini-client.js";
 import type { ConversationMessage } from "../src/types.js";
-import { ConversationTaskQueue, reconnectDelay } from "../src/tenant-worker.js";
+import {
+  buildAwayInstruction,
+  buildTenantPrompt,
+  ConversationTaskQueue,
+  reconnectDelay,
+} from "../src/tenant-worker.js";
 import { activityToLog, pageCount } from "../web/lib/activity.js";
 
 describe("reply language detection", () => {
@@ -144,6 +149,26 @@ describe("dashboard helpers", () => {
       id: "activity-1",
       event: "ai_reply_failed",
       status: "error",
+    });
+  });
+
+  describe("AFK prompt context", () => {
+    test("does not invent an away reason when context is empty", () => {
+      const instruction = buildAwayInstruction(" ");
+      expect(instruction).toContain("Jangan mengarang lokasi");
+    });
+
+    test("keeps persona, AFK context, and knowledge in separate sections", () => {
+      const prompt = buildTenantPrompt(
+        "Gaya santai",
+        "Sedang bekerja sampai pukul 17.00",
+        "Toko buka 09.00-20.00",
+      );
+      expect(prompt).toContain("PERSONA TAMBAHAN:\nGaya santai");
+      expect(prompt).toContain(
+        "KONTEKS AFK YANG BOLEH DISAMPAIKAN: Sedang bekerja sampai pukul 17.00",
+      );
+      expect(prompt).toContain("KNOWLEDGE BASE:\nToko buka 09.00-20.00");
     });
   });
 

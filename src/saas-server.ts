@@ -14,7 +14,7 @@ import type { TenantEncryption } from "./encryption.js";
 import type { SaasConfig } from "./saas-config.js";
 import type { TenantRepository } from "./tenant-repository.js";
 import type { UserRecord } from "./tenant-types.js";
-import { TenantWorkerManager } from "./tenant-worker.js";
+import { TenantWorkerManager, buildTenantPrompt } from "./tenant-worker.js";
 import { GeminiApiError, GeminiClient } from "./gemini-client.js";
 import { RateLimiter } from "./rate-limiter.js";
 
@@ -422,6 +422,7 @@ export class SaasServer {
             geminiApiKey: z.string().max(2048).optional(),
             geminiModel: z.string().trim().min(1).max(200).optional(),
             systemPrompt: z.string().max(8000).optional(),
+            awayContext: z.string().max(2000).optional(),
             autoPauseOnHumanReply: z.boolean().optional(),
             allowGroups: z.boolean().optional(),
             messageDebounceMs: z.number().int().min(0).max(30_000).optional(),
@@ -473,6 +474,7 @@ export class SaasServer {
             : undefined,
           geminiModel: input.geminiModel,
           systemPrompt: input.systemPrompt,
+          awayContext: input.awayContext,
           autoPauseOnHumanReply: input.autoPauseOnHumanReply,
           allowGroups: input.allowGroups,
           messageDebounceMs: input.messageDebounceMs,
@@ -523,7 +525,11 @@ export class SaasServer {
         const client = new GeminiClient({
           GEMINI_API_KEY: apiKey,
           GEMINI_MODEL: input.geminiModel,
-          AI_SYSTEM_PROMPT: input.systemPrompt ?? settings.systemPrompt,
+          AI_SYSTEM_PROMPT: buildTenantPrompt(
+            input.systemPrompt ?? settings.systemPrompt,
+            settings.awayContext,
+            "",
+          ),
         });
         const result = await client.testConnection();
         const savedConfiguration =
@@ -633,7 +639,11 @@ export class SaasServer {
         const client = new GeminiClient({
           GEMINI_API_KEY: key,
           GEMINI_MODEL: input.geminiModel,
-          AI_SYSTEM_PROMPT: `${input.systemPrompt}\n\nKNOWLEDGE BASE:\n${knowledge}`,
+          AI_SYSTEM_PROMPT: buildTenantPrompt(
+            input.systemPrompt,
+            settings.awayContext,
+            knowledge,
+          ),
         });
         const startedAt = Date.now();
         const reply = await client.reply("playground@s.whatsapp.net", [
@@ -1193,6 +1203,7 @@ export class SaasServer {
         geminiKeyConfigured: Boolean(settings.geminiApiKeyEncrypted),
         geminiModel: settings.geminiModel,
         systemPrompt: settings.systemPrompt,
+        awayContext: settings.awayContext,
         globalAiEnabled: settings.globalAiEnabled,
         autoPauseOnHumanReply: settings.autoPauseOnHumanReply,
         allowGroups: settings.allowGroups,

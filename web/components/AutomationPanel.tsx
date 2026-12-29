@@ -20,6 +20,7 @@ export function AutomationPanel({
   const [safeMode, setSafeMode] = useState(settings.safeModeEnabled);
   const [requests, setRequests] = useState(settings.dailyAiRequestsLimit);
   const [tokens, setTokens] = useState(settings.dailyAiTokensLimit);
+  const [awayContext, setAwayContext] = useState(settings.awayContext);
 
   useEffect(() => {
     setTimezone(settings.timezone);
@@ -28,6 +29,7 @@ export function AutomationPanel({
     setSafeMode(settings.safeModeEnabled);
     setRequests(settings.dailyAiRequestsLimit);
     setTokens(settings.dailyAiTokensLimit);
+    setAwayContext(settings.awayContext);
   }, [settings]);
 
   function save() {
@@ -41,6 +43,7 @@ export function AutomationPanel({
           safeModeEnabled: safeMode,
           dailyAiRequestsLimit: requests,
           dailyAiTokensLimit: tokens,
+          awayContext,
         }),
       }),
       t("settingsSaved"),
@@ -49,6 +52,22 @@ export function AutomationPanel({
 
   return (
     <div className="flex flex-col gap-4">
+      <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
+        <SectionTitle eyebrow={t("awayContextEyebrow")} title={t("awayContext")} />
+        <label className="form-control mt-6 gap-1.5">
+          <span className="label-text font-semibold">{t("awayContext")}</span>
+          <textarea
+            className="textarea textarea-bordered min-h-28 leading-6"
+            value={awayContext}
+            maxLength={2000}
+            onChange={(event) => setAwayContext(event.target.value)}
+            placeholder={t("awayContextPlaceholder")}
+          />
+          <small className="text-[9px] leading-4 text-base-content/40">
+            {t("awayContextHelp")}
+          </small>
+        </label>
+      </article>
       <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
         <SectionTitle eyebrow={t("safety")} title={t("safeAiMode")} />
         <label className="label mt-6 cursor-pointer justify-between">
@@ -61,6 +80,9 @@ export function AutomationPanel({
       </article>
       <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
         <SectionTitle eyebrow={t("automation")} title={t("takeoverSchedule")} />
+        <div className="alert alert-info mt-5 text-xs">
+          <span>{t("scheduleMeaning")}</span>
+        </div>
         <div className="mt-6 grid gap-4">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="label cursor-pointer rounded-box border border-base-300 p-3">

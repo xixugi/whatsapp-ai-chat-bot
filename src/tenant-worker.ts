@@ -342,10 +342,11 @@ export class TenantWorker {
     const client = new GeminiClient({
       GEMINI_API_KEY: this.encryption.decrypt(settings.geminiApiKeyEncrypted),
       GEMINI_MODEL: settings.geminiModel,
-      AI_SYSTEM_PROMPT: [
+      AI_SYSTEM_PROMPT: buildTenantPrompt(
         settings.systemPrompt,
+        settings.awayContext,
         await this.repository.getKnowledgeContext(this.userId),
-      ].filter(Boolean).join("\n\nKNOWLEDGE BASE:\n"),
+      ),
     });
     const context = await this.repository.getMessages(
       this.userId,
@@ -646,6 +647,31 @@ export function reconnectDelay(attempt: number, random = Math.random()) {
     5 * 60_000,
   );
   return Math.round(exponentialDelay * (0.75 + random * 0.5));
+}
+
+export function buildAwayInstruction(awayContext: string) {
+  const normalized = awayContext.trim();
+  if (!normalized) {
+    return "KONTEKS AFK: Pemilik nomor sedang tidak sempat membalas. Jangan mengarang lokasi, kegiatan, atau alasan tertentu.";
+  }
+  return `KONTEKS AFK YANG BOLEH DISAMPAIKAN: ${normalized}
+Gunakan konteks ini hanya bila kontak menanyakan keberadaan, alasan, atau waktu pemilik tersedia.
+Jangan mengarang lokasi, rencana, janji, atau kegiatan lain di luar konteks ini.
+Sampaikan secara singkat dan natural; jangan memberi detail yang tidak tertulis.`;
+}
+
+export function buildTenantPrompt(
+  persona: string,
+  awayContext: string,
+  knowledge: string,
+) {
+  return [
+    persona.trim() && `PERSONA TAMBAHAN:\n${persona.trim()}`,
+    buildAwayInstruction(awayContext),
+    knowledge.trim() && `KNOWLEDGE BASE:\n${knowledge.trim()}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 function normalizeJid(value: string) {

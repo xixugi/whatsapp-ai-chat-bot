@@ -15,6 +15,7 @@ export interface TenantSettings {
   geminiKeyConfigured: boolean;
   geminiModel: string;
   systemPrompt: string;
+  awayContext: string;
   globalAiEnabled: boolean;
   autoPauseOnHumanReply: boolean;
   allowGroups: boolean;

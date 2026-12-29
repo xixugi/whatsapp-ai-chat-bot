@@ -1,0 +1,2 @@
+ALTER TABLE tenant_settings
+  ADD COLUMN IF NOT EXISTS away_context TEXT NOT NULL DEFAULT '';

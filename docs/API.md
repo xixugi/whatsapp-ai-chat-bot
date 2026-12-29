@@ -106,6 +106,7 @@ conversation.
   "geminiApiKey": "AIza...",
   "geminiModel": "model-name",
   "systemPrompt": "...",
+  "awayContext": "Sedang bekerja sampai pukul 17.00",
   "autoPauseOnHumanReply": true,
   "allowGroups": false,
   "messageDebounceMs": 1500,

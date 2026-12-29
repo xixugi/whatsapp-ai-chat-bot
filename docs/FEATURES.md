@@ -69,6 +69,7 @@ Each tenant configures:
 - an encrypted Gemini API key;
 - a Gemini model name;
 - an additional persona/system prompt;
+- an AFK/BRB context explaining why the owner is away;
 - conversation context depth;
 - debounce delay;
 - group behavior;
@@ -78,6 +79,10 @@ Each tenant configures:
 The connection test uses the saved or currently entered key/model/prompt without
 sending a WhatsApp message. Actionable categories include invalid key, quota,
 model unavailable, timeout, provider failure, and empty response.
+
+When a contact asks where the owner is, what they are doing, or when they will be
+available, AI may use only the configured AFK context. If it is empty, AI is
+instructed not to invent a reason or location.
 
 The full configured context is sent to Gemini in valid `user`/`model` order.
 Consecutive messages with the same role are combined. The latest contact message
@@ -136,6 +141,11 @@ as `Asia/Jakarta`. Schedule rows use:
 
 Global takeover must still be enabled. The schedule adds a second eligibility
 condition; it is not an override.
+
+During selected windows, AI may process allowed conversations. Outside those
+windows, AI is completely off: no AI reply is sent until the schedule becomes
+active again. The schedule is not a static away message and does not change the
+AFK context.
 
 ### Daily usage
 
