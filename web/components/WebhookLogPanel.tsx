@@ -1,4 +1,5 @@
 import { Braces, CheckCircle2, Clock3, TriangleAlert, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useI18n } from "../lib/i18n.js";
 
 export type WebhookLog = {
@@ -18,11 +19,20 @@ export function WebhookLogPanel({
   title?: string;
 }) {
   const { t } = useI18n();
+  const pageSize = 5;
+  const [page, setPage] = useState(1);
+  const pageTotal = Math.max(1, Math.ceil(logs.length / pageSize));
+  const visibleLogs = logs.slice((page - 1) * pageSize, page * pageSize);
   const states = {
     success: { icon: CheckCircle2, badge: "badge-success", label: t("success") },
     warning: { icon: TriangleAlert, badge: "badge-warning", label: t("warning") },
     error: { icon: XCircle, badge: "badge-error", label: t("failed") },
   };
+
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageTotal));
+  }, [pageTotal]);
+
   return (
     <article className="card card-border bg-base-100 shadow-xs">
       <div className="card-body gap-4 p-5">
@@ -52,7 +62,7 @@ export function WebhookLogPanel({
           </div>
         ) : (
           <div className="flex flex-col divide-y divide-base-300">
-            {logs.map((log) => {
+            {visibleLogs.map((log) => {
               const state = states[log.status];
               const StateIcon = state.icon;
               return (
@@ -93,6 +103,31 @@ export function WebhookLogPanel({
                 </div>
               );
             })}
+          </div>
+        )}
+        {logs.length > pageSize && (
+          <div className="flex items-center justify-between border-t border-base-300 pt-3">
+            <span className="font-mono text-[9px] text-base-content/35">
+              {page} / {pageTotal}
+            </span>
+            <div className="join">
+              <button
+                className="btn btn-ghost btn-xs join-item"
+                disabled={page <= 1}
+                onClick={() => setPage((current) => current - 1)}
+                type="button"
+              >
+                {t("previous")}
+              </button>
+              <button
+                className="btn btn-ghost btn-xs join-item"
+                disabled={page >= pageTotal}
+                onClick={() => setPage((current) => current + 1)}
+                type="button"
+              >
+                {t("next")}
+              </button>
+            </div>
           </div>
         )}
       </div>
