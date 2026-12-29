@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import cookieParser from "cookie-parser";
 import express, {
@@ -14,6 +15,8 @@ import type { SaasConfig } from "./saas-config.js";
 import type { TenantRepository } from "./tenant-repository.js";
 import type { UserRecord } from "./tenant-types.js";
 import { TenantWorkerManager } from "./tenant-worker.js";
+import { GeminiApiError, GeminiClient } from "./gemini-client.js";
+import { RateLimiter } from "./rate-limiter.js";
 
 type AuthenticatedRequest = Request & { user?: UserRecord };
 type SnapshotListener = (userId: string) => void;
@@ -27,6 +30,7 @@ export class SaasServer {
   >();
   private workerManager!: TenantWorkerManager;
   private cleanupTimer?: ReturnType<typeof setInterval>;
+  private readonly rateLimiter = new RateLimiter();
   private readonly startedAt = Date.now();
   private requestCount = 0;
   private errorCount = 0;
@@ -43,6 +47,9 @@ export class SaasServer {
     app.disable("x-powered-by");
     app.set("trust proxy", 1);
     app.use((request, response, next) => {
+      const requestId = request.header("x-request-id")?.slice(0, 100) || randomUUID();
+      response.setHeader("x-request-id", requestId);
+      const startedAt = Date.now();
       if (request.path.startsWith("/health")) {
         next();
         return;
@@ -50,6 +57,17 @@ export class SaasServer {
       this.requestCount += 1;
       response.on("finish", () => {
         if (response.statusCode >= 500) this.errorCount += 1;
+        if (response.statusCode >= 400) {
+          console.warn(
+            JSON.stringify({
+              requestId,
+              method: request.method,
+              path: request.path,
+              status: response.statusCode,
+              durationMs: Date.now() - startedAt,
+            }),
+          );
+        }
       });
       next();
     });
@@ -277,6 +295,23 @@ export class SaasServer {
       next();
     });
 
+    app.use(
+      ["/api/whatsapp/pair", "/api/whatsapp/disconnect"],
+      this.limit(12, 15 * 60 * 1000, "whatsapp"),
+    );
+    app.use(
+      ["/api/settings", "/api/settings/api-key", "/api/settings/gemini-test"],
+      this.limit(30, 15 * 60 * 1000, "settings"),
+    );
+    app.use(
+      ["/api/privacy/message-history", "/api/account/export", "/api/account"],
+      this.limit(10, 15 * 60 * 1000, "privacy"),
+    );
+    app.use(
+      ["/api/admin/users", "/api/conversations"],
+      this.limit(120, 60 * 1000, "dashboard"),
+    );
+
     app.get("/api/auth/me", (request, response) => {
       const user = userOf(request);
       response.json({ user: publicUser(user, this.auth.isSuperAdmin(user)) });
@@ -428,6 +463,65 @@ export class SaasServer {
       }
     });
 
+    app.post("/api/settings/gemini-test", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const input = z
+          .object({
+            geminiApiKey: z.string().max(2048).optional(),
+            geminiModel: z.string().trim().min(1).max(200),
+            systemPrompt: z.string().max(8000).optional(),
+          })
+          .strict()
+          .parse(request.body);
+        const settings = await this.repository.getSettings(user.id);
+        const apiKey =
+          input.geminiApiKey?.trim() ||
+          (settings.geminiApiKeyEncrypted
+            ? this.encryption.decrypt(settings.geminiApiKeyEncrypted)
+            : "");
+        if (!apiKey) {
+          throw new AuthError(422, "Gemini API key belum dikonfigurasi");
+        }
+        const client = new GeminiClient({
+          GEMINI_API_KEY: apiKey,
+          GEMINI_MODEL: input.geminiModel,
+          AI_SYSTEM_PROMPT: input.systemPrompt ?? settings.systemPrompt,
+        });
+        const result = await client.testConnection();
+        const savedConfiguration =
+          !input.geminiApiKey?.trim() &&
+          input.geminiModel === settings.geminiModel;
+        if (savedConfiguration) await this.repository.markGeminiTested(user.id);
+        await this.repository.audit(user.id, "gemini_connection_tested", {
+          model: input.geminiModel,
+          latencyMs: result.latencyMs,
+          savedConfiguration,
+        }, request.ip);
+        if (savedConfiguration) this.notify(user.id);
+        response.json({
+          ok: true,
+          ...result,
+          savedConfiguration,
+        });
+      } catch (error) {
+        if (error instanceof GeminiApiError) {
+          const message = {
+            "invalid-key": "API key Gemini tidak valid atau tidak memiliki izin.",
+            quota: "Quota Gemini habis atau batas request tercapai.",
+            model: "Model Gemini tidak ditemukan atau belum tersedia.",
+            timeout: "Pengujian Gemini timeout. Coba lagi.",
+            provider: "Gemini sedang bermasalah. Coba lagi beberapa saat.",
+            empty: "Gemini tidak mengembalikan balasan.",
+          }[error.code];
+          response.status(422).json({ error: message, code: error.code });
+          return;
+        }
+        next(error);
+      }
+    });
+
     app.put("/api/account/profile", async (request, response, next) => {
       try {
         this.assertBrowserOrigin(request);
@@ -572,6 +666,44 @@ export class SaasServer {
         );
         this.notify(user.id);
         response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/account/export", async (request, response, next) => {
+      try {
+        const user = userOf(request);
+        await this.repository.audit(user.id, "account_data_exported", {}, request.ip);
+        response.setHeader(
+          "content-disposition",
+          `attachment; filename="wabot-export-${user.id}.json"`,
+        );
+        response.json(await this.repository.exportTenantData(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.delete("/api/account", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        if (this.auth.isSuperAdmin(user)) {
+          response.status(400).json({
+            error: "Akun Super Admin tidak dapat dihapus dari menu akun",
+          });
+          return;
+        }
+        z.object({ confirm: z.literal(true) }).parse(request.body);
+        await this.workerManager.logout(user.id);
+        await rm(path.join(this.config.WHATSAPP_AUTH_DIR, user.id), {
+          recursive: true,
+          force: true,
+        });
+        await this.repository.deleteUser(user.id);
+        await this.auth.logout(request, response);
+        response.status(204).end();
       } catch (error) {
         next(error);
       }
@@ -782,7 +914,10 @@ export class SaasServer {
           return;
         }
         console.error(error);
-        response.status(500).json({ error: "Terjadi kesalahan server" });
+        response.status(500).json({
+          error: "Terjadi kesalahan server",
+          requestId: response.getHeader("x-request-id"),
+        });
       },
     );
 
@@ -797,7 +932,10 @@ export class SaasServer {
     }
     await this.runDataCleanup();
     this.cleanupTimer = setInterval(
-      () => void this.runDataCleanup(),
+      () => {
+        this.rateLimiter.cleanup();
+        void this.runDataCleanup();
+      },
       60 * 60 * 1000,
     );
     this.cleanupTimer.unref();
@@ -841,6 +979,7 @@ export class SaasServer {
         maxContextMessages: settings.maxContextMessages,
         messageRetentionDays: settings.messageRetentionDays,
         allowedJids: settings.allowedJids,
+        geminiLastTestedAt: settings.geminiLastTestedAt,
       },
       runtime,
       conversations,
@@ -881,6 +1020,30 @@ export class SaasServer {
       throw new AuthError(403, "Akses super admin diperlukan");
     }
     return user;
+  }
+
+  private limit(
+    maximum: number,
+    windowMs: number,
+    scope: string,
+  ) {
+    return (request: Request, response: Response, next: NextFunction) => {
+      const identity =
+        (request as AuthenticatedRequest).user?.id ?? request.ip ?? "unknown";
+      const result = this.rateLimiter.consume(
+        `${scope}:${identity}`,
+        maximum,
+        windowMs,
+      );
+      if (result.allowed) {
+        next();
+        return;
+      }
+      response.setHeader("retry-after", String(result.retryAfter));
+      response.status(429).json({
+        error: "Terlalu banyak permintaan. Coba lagi nanti.",
+      });
+    };
   }
 
   private readonly throttleLogin = (

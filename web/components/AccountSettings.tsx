@@ -115,6 +115,50 @@ export function AccountSettings({
     }
   }
 
+  async function exportData() {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/account/export", {
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        throw new Error(payload.error ?? `HTTP ${response.status}`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `wabot-export-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setMessage(t("dataExported"));
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteAccount() {
+    if (!confirm(t("deleteAccountConfirm"))) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/account", {
+        method: "DELETE",
+        body: JSON.stringify({ confirm: true }),
+      });
+      window.location.assign("/");
+    } catch (caught) {
+      setError(messageOf(caught));
+      setBusy(false);
+    }
+  }
+
   return (
     <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
       <SectionTitle eyebrow={t("profileEyebrow")} title={t("accountProfile")} />
@@ -268,6 +312,21 @@ export function AccountSettings({
           <button className="btn btn-outline mt-5" disabled={busy}>{t("updatePassword")}</button>
         </form>
       )}
+
+      <div className="mt-8 flex flex-col gap-3 border-t border-base-300 pt-7 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold">{t("yourData")}</p>
+          <p className="mt-1 text-[10px] leading-4 text-base-content/40">{t("dataControlsHelp")}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => void exportData()} type="button">
+            {t("exportData")}
+          </button>
+          <button className="btn btn-error btn-soft btn-sm" disabled={busy || user.isSuperAdmin} onClick={() => void deleteAccount()} type="button">
+            {t("deleteAccount")}
+          </button>
+        </div>
+      </div>
     </article>
   );
 }

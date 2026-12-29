@@ -55,6 +55,9 @@ export function SettingsPage({
   );
   const [allowedJids, setAllowedJids] = useState(settings.allowedJids.join(", "));
   const [busy, setBusy] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
+  const [testResult, setTestResult] = useState("");
+  const [testError, setTestError] = useState("");
   const [privacyBusy, setPrivacyBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<SettingsTab>("ai");
   const { t } = useI18n();
@@ -93,6 +96,38 @@ export function SettingsPage({
       if (saved) setApiKey("");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function testGemini() {
+    setTestBusy(true);
+    setTestResult("");
+    setTestError("");
+    try {
+      const result = await api<{
+        ok: boolean;
+        latencyMs: number;
+        savedConfiguration: boolean;
+      }>(
+        "/api/settings/gemini-test",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            ...(apiKey ? { geminiApiKey: apiKey } : {}),
+            geminiModel: model,
+            systemPrompt: prompt,
+          }),
+        },
+      );
+      setTestResult(
+        `${t("geminiTestPassed")} ${result.latencyMs} ms${
+          result.savedConfiguration ? "" : `. ${t("saveBeforeChecklist")}`
+        }`,
+      );
+    } catch (error) {
+      setTestError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setTestBusy(false);
     }
   }
 
@@ -174,6 +209,28 @@ export function SettingsPage({
               {t("modelHelp")}
             </small>
           </label>
+          {(testResult || testError) && (
+            <div className={`alert md:col-span-2 ${testError ? "alert-error" : "alert-success"}`}>
+              <Icon name={testError ? "connection" : "check"} className="size-4" />
+              <span className="text-xs">{testError || testResult}</span>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-3 md:col-span-2">
+            <button
+              className="btn btn-outline btn-sm"
+              disabled={testBusy || (!apiKey && !settings.geminiKeyConfigured)}
+              onClick={() => void testGemini()}
+              type="button"
+            >
+              {testBusy ? <span className="loading loading-spinner loading-xs" /> : <Icon name="connection" className="size-4" />}
+              {testBusy ? t("testingConnection") : t("testConnection")}
+            </button>
+            {settings.geminiLastTestedAt && (
+              <span className="text-[9px] text-base-content/40">
+                {t("lastTested")} {new Date(settings.geminiLastTestedAt).toLocaleString()}
+              </span>
+            )}
+          </div>
           <div className="alert bg-accent/5 text-base-content md:col-span-2">
             <Icon name="key" className="size-4 shrink-0 text-accent" />
             <div className="text-[11px] leading-5">

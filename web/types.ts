@@ -22,6 +22,7 @@ export interface TenantSettings {
   maxContextMessages: number;
   messageRetentionDays: 7 | 30 | 90 | 365;
   allowedJids: string[];
+  geminiLastTestedAt: string | null;
 }
 
 export interface Runtime {
@@ -103,6 +104,8 @@ export interface AdminDashboard {
     messages24h: number;
     messages7d: number;
     aiMessages24h: number;
+    aiLatency24h: number;
+    aiFailures24h: number;
     uptimeSeconds: number;
     requestCount: number;
     errorCount: number;

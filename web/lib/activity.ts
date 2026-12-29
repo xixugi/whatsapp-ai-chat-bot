@@ -18,7 +18,7 @@ export function activityToLog(activity: TenantActivity): WebhookLog {
       : warningEvents.has(activity.action)
         ? "warning"
         : "success",
-    createdAt: new Date(activity.createdAt).toLocaleString(),
+    createdAt: activity.createdAt,
   };
 }
 

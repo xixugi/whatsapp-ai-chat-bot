@@ -186,6 +186,14 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       </div>
 
       {error && <div role="alert" className="alert alert-error">{error}</div>}
+      {(overview.aiFailures24h > 0 || overview.errorCount > 0) && (
+        <div role="alert" className="alert alert-warning">
+          <Activity className="size-4 shrink-0" />
+          <span className="text-xs">
+            {overview.aiFailures24h} kegagalan AI dan {overview.errorCount} error server terdeteksi. Periksa audit trail dan request ID log.
+          </span>
+        </div>
+      )}
 
       <div className="stats stats-vertical w-full border border-base-300 bg-base-100 shadow-xs md:stats-horizontal">
         <Metric icon={Users} label={t("totalUsers")} value={overview.users} note={`${overview.suspendedUsers} suspended`} />
@@ -244,6 +252,8 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
               <RuntimeMetric label="Request" value={overview.requestCount.toLocaleString("id-ID")} mono />
               <RuntimeMetric label="Error server" value={`${overview.errorCount}`} mono />
               <RuntimeMetric label="Error rate" value={`${errorRate}%`} mono />
+              <RuntimeMetric label="AI latency" value={`${overview.aiLatency24h} ms`} mono />
+              <RuntimeMetric label="AI gagal / 24j" value={`${overview.aiFailures24h}`} mono />
             </div>
           </div>
         </article>

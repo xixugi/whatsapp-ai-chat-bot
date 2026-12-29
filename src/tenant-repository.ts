@@ -399,7 +399,8 @@ export class TenantRepository {
         message_debounce_ms AS "messageDebounceMs",
         max_context_messages AS "maxContextMessages",
         message_retention_days AS "messageRetentionDays",
-        allowed_jids AS "allowedJids"
+        allowed_jids AS "allowedJids",
+        gemini_last_tested_at::text AS "geminiLastTestedAt"
        FROM tenant_settings WHERE user_id = $1`,
       [userId],
     );
@@ -435,6 +436,9 @@ export class TenantRepository {
         max_context_messages = COALESCE($9, max_context_messages),
         message_retention_days = COALESCE($10, message_retention_days),
         allowed_jids = COALESCE($11, allowed_jids),
+        gemini_last_tested_at = CASE
+          WHEN $2 IS NOT NULL OR ($3 IS NOT NULL AND $3 IS DISTINCT FROM gemini_model)
+          THEN NULL ELSE gemini_last_tested_at END,
         updated_at = now()
        WHERE user_id = $1`,
       [
@@ -486,13 +490,18 @@ export class TenantRepository {
     await this.pool.query(
       `DELETE FROM password_resets WHERE expires_at <= now()`,
     );
+    await this.pool.query(
+      `DELETE FROM ai_operations WHERE created_at < now() - interval '365 days'`,
+    );
     return messages.rowCount ?? 0;
   }
 
   clearGeminiKey(userId: string) {
     return this.pool.query(
       `UPDATE tenant_settings
-       SET gemini_api_key_encrypted=NULL, updated_at=now()
+       SET gemini_api_key_encrypted=NULL,
+         gemini_last_tested_at=NULL,
+         updated_at=now()
        WHERE user_id=$1`,
       [userId],
     );
@@ -578,16 +587,106 @@ export class TenantRepository {
     jid: string,
     role: "contact" | "owner" | "ai",
     body: string,
+    whatsappMessageId?: string,
   ) {
     const conversation = await this.getConversation(userId, jid);
-    await this.pool.query(
-      "INSERT INTO messages(user_id, conversation_id, role, body) VALUES ($1,$2,$3,$4)",
-      [userId, conversation.id, role, body],
+    const result = await this.pool.query<{ id: string }>(
+      `INSERT INTO messages(
+        user_id, conversation_id, role, body, whatsapp_message_id
+       ) VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (user_id, whatsapp_message_id)
+         WHERE whatsapp_message_id IS NOT NULL
+       DO NOTHING
+       RETURNING id`,
+      [userId, conversation.id, role, body, whatsappMessageId ?? null],
     );
+    if (!result.rows[0]) return false;
     await this.pool.query(
       "UPDATE conversations SET updated_at=now() WHERE id=$1",
       [conversation.id],
     );
+    return true;
+  }
+
+  async markGeminiTested(userId: string) {
+    await this.pool.query(
+      "UPDATE tenant_settings SET gemini_last_tested_at=now(), updated_at=now() WHERE user_id=$1",
+      [userId],
+    );
+  }
+
+  async recordAiOperation(
+    userId: string,
+    values: {
+      jid: string;
+      status: "success" | "failed";
+      model: string;
+      latencyMs: number;
+      retryCount?: number;
+      errorCode?: string;
+    },
+  ) {
+    await this.pool.query(
+      `INSERT INTO ai_operations(
+        user_id, conversation_id, status, model, latency_ms, retry_count, error_code
+       )
+       SELECT $1, c.id, $3, $4, $5, $6, $7
+       FROM conversations c
+       WHERE c.user_id=$1 AND c.jid=$2`,
+      [
+        userId,
+        values.jid,
+        values.status,
+        values.model,
+        values.latencyMs,
+        values.retryCount ?? 0,
+        values.errorCode ?? null,
+      ],
+    );
+  }
+
+  async exportTenantData(userId: string) {
+    const [user, settings, runtime, conversations, messages, activity] =
+      await Promise.all([
+        this.findUserById(userId),
+        this.getSettings(userId),
+        this.getWhatsAppRuntime(userId),
+        this.pool.query(
+          `SELECT jid, display_name AS "displayName", mode,
+            manual_override AS "manualOverride",
+            takeover_until::text AS "takeoverUntil",
+            created_at::text AS "createdAt",
+            updated_at::text AS "updatedAt"
+           FROM conversations WHERE user_id=$1 ORDER BY updated_at DESC`,
+          [userId],
+        ),
+        this.pool.query(
+          `SELECT c.jid, m.role, m.body, m.created_at::text AS "createdAt"
+           FROM messages m
+           JOIN conversations c ON c.id=m.conversation_id
+           WHERE m.user_id=$1 ORDER BY m.created_at`,
+          [userId],
+        ),
+        this.listTenantActivity(userId, 1_000),
+      ]);
+    if (!user) throw new Error("User not found");
+    return {
+      exportedAt: new Date().toISOString(),
+      user: {
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+        avatar: user.avatar,
+      },
+      settings: {
+        ...settings,
+        geminiApiKeyEncrypted: undefined,
+      },
+      runtime: { ...runtime, pairingQr: undefined },
+      conversations: conversations.rows,
+      messages: messages.rows,
+      activity,
+    };
   }
 
   listConversations(userId: string) {
@@ -715,6 +814,7 @@ export class TenantRepository {
        FROM messages m
        JOIN conversations c ON c.id=m.conversation_id
        WHERE c.user_id=$1 AND c.jid=$2
+         AND NOT (m.role='owner' AND m.body LIKE '!%')
        ORDER BY m.created_at DESC LIMIT $3`,
       [userId, jid, limit],
     );
@@ -848,6 +948,8 @@ export class TenantRepository {
       messages24h: number;
       messages7d: number;
       aiMessages24h: number;
+      aiLatency24h: number;
+      aiFailures24h: number;
     }>(
       `SELECT
         (SELECT COUNT(*)::int FROM users) AS users,
@@ -858,7 +960,9 @@ export class TenantRepository {
         (SELECT COUNT(*)::int FROM conversations) AS conversations,
         (SELECT COUNT(*)::int FROM messages WHERE created_at >= now() - interval '24 hours') AS "messages24h",
         (SELECT COUNT(*)::int FROM messages WHERE created_at >= now() - interval '7 days') AS "messages7d",
-        (SELECT COUNT(*)::int FROM messages WHERE role = 'ai' AND created_at >= now() - interval '24 hours') AS "aiMessages24h"`,
+        (SELECT COUNT(*)::int FROM messages WHERE role = 'ai' AND created_at >= now() - interval '24 hours') AS "aiMessages24h",
+        COALESCE((SELECT round(avg(latency_ms))::int FROM ai_operations WHERE status='success' AND created_at >= now() - interval '24 hours'), 0) AS "aiLatency24h",
+        (SELECT COUNT(*)::int FROM ai_operations WHERE status='failed' AND created_at >= now() - interval '24 hours') AS "aiFailures24h"`,
     );
     return result.rows[0];
   }

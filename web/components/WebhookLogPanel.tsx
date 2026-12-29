@@ -18,11 +18,15 @@ export function WebhookLogPanel({
   logs: WebhookLog[];
   title?: string;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const pageSize = 5;
   const [page, setPage] = useState(1);
-  const pageTotal = Math.max(1, Math.ceil(logs.length / pageSize));
-  const visibleLogs = logs.slice((page - 1) * pageSize, page * pageSize);
+  const [filter, setFilter] = useState<"all" | WebhookLog["status"]>("all");
+  const filteredLogs = filter === "all"
+    ? logs
+    : logs.filter((log) => log.status === filter);
+  const pageTotal = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
+  const visibleLogs = filteredLogs.slice((page - 1) * pageSize, page * pageSize);
   const states = {
     success: { icon: CheckCircle2, badge: "badge-success", label: t("success") },
     warning: { icon: TriangleAlert, badge: "badge-warning", label: t("warning") },
@@ -32,6 +36,8 @@ export function WebhookLogPanel({
   useEffect(() => {
     setPage((current) => Math.min(current, pageTotal));
   }, [pageTotal]);
+
+  useEffect(() => setPage(1), [filter]);
 
   return (
     <article className="card card-border bg-base-100 shadow-xs">
@@ -49,11 +55,23 @@ export function WebhookLogPanel({
             </div>
           </div>
           <span className="badge badge-ghost border border-base-300 font-mono text-[10px]">
-            {logs.length} {t("events")}
+            {filteredLogs.length} {t("events")}
           </span>
         </div>
+        {logs.length > 0 && (
+          <select
+            className="select select-bordered select-xs"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value as typeof filter)}
+          >
+            <option value="all">{t("allEvents")}</option>
+            <option value="success">{t("success")}</option>
+            <option value="warning">{t("warning")}</option>
+            <option value="error">{t("failed")}</option>
+          </select>
+        )}
 
-        {logs.length === 0 ? (
+        {filteredLogs.length === 0 ? (
           <div className="flex min-h-32 items-center justify-center rounded-box border border-dashed border-base-300 bg-base-200/40 px-5 text-center">
             <div>
               <Clock3 aria-hidden="true" className="mx-auto size-5 text-base-content/25" />
@@ -83,7 +101,7 @@ export function WebhookLogPanel({
                         {log.event}
                       </span>
                       <time className="mt-1 block font-mono text-[9px] text-base-content/35">
-                        {log.createdAt}
+                        {formatActivityTime(log.createdAt, language)}
                       </time>
                     </div>
                     <span className={`badge badge-soft badge-xs shrink-0 ${state.badge}`}>
@@ -105,7 +123,7 @@ export function WebhookLogPanel({
             })}
           </div>
         )}
-        {logs.length > pageSize && (
+        {filteredLogs.length > pageSize && (
           <div className="flex items-center justify-between border-t border-base-300 pt-3">
             <span className="font-mono text-[9px] text-base-content/35">
               {page} / {pageTotal}
@@ -133,4 +151,20 @@ export function WebhookLogPanel({
       </div>
     </article>
   );
+}
+
+function formatActivityTime(value: string, language: "id" | "en") {
+  const timestamp = new Date(value);
+  if (Number.isNaN(timestamp.getTime())) return value;
+  const elapsed = Date.now() - timestamp.getTime();
+  if (elapsed >= 0 && elapsed < 60_000) {
+    return language === "id" ? "Baru saja" : "Just now";
+  }
+  if (elapsed >= 0 && elapsed < 3_600_000) {
+    const minutes = Math.floor(elapsed / 60_000);
+    return language === "id"
+      ? `${minutes} menit lalu`
+      : `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  }
+  return timestamp.toLocaleString();
 }

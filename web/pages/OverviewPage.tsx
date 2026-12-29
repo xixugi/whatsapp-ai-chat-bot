@@ -3,6 +3,7 @@ import { Icon } from "../components/Icon.js";
 import { WhatsAppCard } from "../components/WhatsAppCard.js";
 import type { Snapshot } from "../types.js";
 import { useI18n } from "../lib/i18n.js";
+import { setTab } from "../lib/navigation.js";
 
 export function OverviewPage({
   snapshot,
@@ -17,6 +18,36 @@ export function OverviewPage({
     (conversation) => conversation.mode === "ai",
   ).length;
   const { t } = useI18n();
+  const onboarding = [
+    {
+      label: t("onboardingKey"),
+      done: snapshot.settings.geminiKeyConfigured,
+      action: () => setTab("settings"),
+    },
+    {
+      label: t("onboardingTest"),
+      done: Boolean(snapshot.settings.geminiLastTestedAt),
+      action: () => setTab("settings"),
+    },
+    {
+      label: t("onboardingWhatsApp"),
+      done: snapshot.runtime.status === "connected",
+      action: () =>
+        void run(() => post("/api/whatsapp/pair", {}), t("preparingQr")),
+    },
+    {
+      label: t("onboardingPersona"),
+      done: snapshot.settings.systemPrompt.trim().length > 0,
+      action: () => setTab("settings"),
+    },
+    {
+      label: t("onboardingTakeover"),
+      done: snapshot.settings.globalAiEnabled,
+      action: () =>
+        void run(() => post("/api/takeover", { enabled: true }), t("takeoverStarted")),
+    },
+  ];
+  const completedSteps = onboarding.filter((item) => item.done).length;
 
   return (
     <section className="flex flex-col gap-6">
@@ -29,6 +60,37 @@ export function OverviewPage({
           {t("overviewDesc")}
         </p>
       </div>
+
+      {completedSteps < onboarding.length && (
+        <article className="card card-border bg-base-100 shadow-xs">
+          <div className="card-body gap-4 p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-accent">{t("setup")}</p>
+                <h3 className="mt-1 font-semibold">{t("setupChecklist")}</h3>
+              </div>
+              <span className="badge badge-ghost border border-base-300 font-mono text-[10px]">
+                {completedSteps}/{onboarding.length}
+              </span>
+            </div>
+            <progress className="progress progress-accent w-full" value={completedSteps} max={onboarding.length} />
+            <div className="grid gap-2 md:grid-cols-5">
+              {onboarding.map((item) => (
+                <button
+                  className={`btn h-auto min-h-14 justify-start gap-2 whitespace-normal px-3 py-2 text-left text-xs ${item.done ? "btn-success btn-soft" : "btn-ghost border border-base-300"}`}
+                  disabled={item.done || busy}
+                  onClick={item.action}
+                  type="button"
+                  key={item.label}
+                >
+                  <Icon name={item.done ? "check" : "arrow"} className="size-4 shrink-0" />
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </article>
+      )}
 
       <div className="grid gap-3 md:grid-cols-3">
         <article className="card card-border min-h-28 bg-base-100 shadow-xs">

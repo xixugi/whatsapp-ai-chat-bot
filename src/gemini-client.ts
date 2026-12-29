@@ -19,6 +19,23 @@ interface GeminiResponse {
   };
 }
 
+export class GeminiApiError extends Error {
+  constructor(
+    message: string,
+    readonly code:
+      | "invalid-key"
+      | "quota"
+      | "model"
+      | "timeout"
+      | "provider"
+      | "empty",
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "GeminiApiError";
+  }
+}
+
 export interface GeminiContent {
   role: "user" | "model";
   parts: Array<{ text: string }>;
@@ -67,10 +84,9 @@ export class GeminiClient {
     );
     endpoint.searchParams.set("key", this.config.GEMINI_API_KEY);
 
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
+    const { response, payload } = await requestGemini(
+      endpoint,
+      {
         systemInstruction: {
           parts: [
             {
@@ -85,18 +101,9 @@ export class GeminiClient {
           temperature: 0.7,
           maxOutputTokens: 300,
         },
-      }),
-      signal: AbortSignal.timeout(30_000),
-    });
-
-    const payload = (await response.json()) as GeminiResponse;
-    if (!response.ok) {
-      throw new Error(
-        `Gemini request failed (${response.status}): ${
-          payload.error?.message ?? "unknown error"
-        }`,
-      );
-    }
+      },
+      30_000,
+    );
 
     const text = payload.candidates?.[0]?.content?.parts
       ?.map((part) => part.text ?? "")
@@ -104,7 +111,7 @@ export class GeminiClient {
       .trim();
 
     if (!text) {
-      throw new Error("Gemini returned an empty response");
+      throw new GeminiApiError("Gemini returned an empty response", "empty", response.status);
     }
 
     if (
@@ -122,10 +129,9 @@ export class GeminiClient {
     text: string,
     languageInstruction: string,
   ) {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
+    const { response, payload } = await requestGemini(
+      endpoint,
+      {
         systemInstruction: {
           parts: [
             {
@@ -135,26 +141,68 @@ export class GeminiClient {
         },
         contents: [{ role: "user", parts: [{ text }] }],
         generationConfig: { temperature: 0.2, maxOutputTokens: 300 },
-      }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const payload = (await response.json()) as GeminiResponse;
-    if (!response.ok) {
-      throw new Error(
-        `Gemini rewrite failed (${response.status}): ${
-          payload.error?.message ?? "unknown error"
-        }`,
-      );
-    }
+      },
+      30_000,
+    );
     const rewritten = payload.candidates?.[0]?.content?.parts
       ?.map((part) => part.text ?? "")
       .join("")
       .trim();
     if (!rewritten) {
-      throw new Error("Gemini returned an empty rewrite");
+      throw new GeminiApiError("Gemini returned an empty rewrite", "empty", response.status);
     }
     return rewritten;
   }
+
+  async testConnection() {
+    const startedAt = Date.now();
+    await this.reply("connection-test@s.whatsapp.net", [
+      {
+        role: "contact",
+        text: "Balas singkat dengan kata siap.",
+        timestamp: Date.now(),
+      },
+    ]);
+    return { latencyMs: Date.now() - startedAt };
+  }
+}
+
+async function requestGemini(
+  endpoint: URL,
+  body: unknown,
+  timeoutMs: number,
+) {
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      throw new GeminiApiError("Gemini request timed out", "timeout");
+    }
+    throw error;
+  }
+  const payload = (await response.json().catch(() => ({}))) as GeminiResponse;
+  if (response.ok) return { response, payload };
+  const detail = payload.error?.message ?? "unknown error";
+  const normalized = detail.toLowerCase();
+  const code =
+    response.status === 401 || normalized.includes("api key") || normalized.includes("credential")
+      ? "invalid-key"
+      : response.status === 429 || normalized.includes("quota") || normalized.includes("rate")
+        ? "quota"
+        : response.status === 404 || normalized.includes("model")
+          ? "model"
+          : "provider";
+  throw new GeminiApiError(
+    `Gemini request failed (${response.status}): ${detail}`,
+    code,
+    response.status,
+  );
 }
 
 export function buildGeminiContents(

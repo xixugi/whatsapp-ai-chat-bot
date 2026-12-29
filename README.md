@@ -267,7 +267,10 @@ Tenant APIs use the session cookie. Mutating browser requests must originate fro
 | `/api/whatsapp/disconnect` | POST | Logout and remove auth |
 | `/api/settings` | PUT | Update settings |
 | `/api/settings/api-key` | DELETE | Remove Gemini key |
+| `/api/settings/gemini-test` | POST | Validate the configured Gemini connection |
 | `/api/privacy/message-history` | DELETE | Delete stored message history |
+| `/api/account/export` | GET | Download the current user's workspace data |
+| `/api/account` | DELETE | Permanently delete the current account |
 | `/api/takeover` | POST | Enable/disable global takeover |
 | `/api/chats/:jid` | POST | Pause/resume one chat |
 
@@ -387,6 +390,27 @@ docker compose exec -T postgres \
 
 Store encrypted backups separately from encryption keys.
 
+Automated local backup helpers are also available:
+
+```bash
+bash scripts/backup.sh
+bash scripts/restore.sh backups/<timestamp>
+```
+
+Example nightly cron entry:
+
+```cron
+0 3 * * * cd /opt/whatsapp-ai-chat-bot && bash scripts/backup.sh >> /var/log/wabot-backup.log 2>&1
+```
+
+The backup includes a compressed PostgreSQL dump and the WhatsApp auth volume.
+Keep `.env` and `MASTER_ENCRYPTION_KEY` in an encrypted secret manager because
+tenant API keys cannot be decrypted with a different master key.
+
+Test restore into a non-production environment regularly. In production, run
+the backup from cron or an external scheduler and copy `backups/` to encrypted,
+off-host storage before applying the configured retention.
+
 ## Operations
 
 Logs:
@@ -403,6 +427,10 @@ docker compose exec postgres pg_isready -U wa_bot -d wa_bot
 
 Monitor RAM per worker, active worker count, auth volume size, message-table
 growth, Gemini 429 responses, reconnect activity, and disk usage.
+
+The admin dashboard exposes AI latency and failure counts. API responses include
+`x-request-id`; forward that request ID when investigating 5xx errors. Database,
+Gemini, and WhatsApp errors are rate-limited and remain visible in audit activity.
 
 ## Scaling
 

@@ -21,6 +21,7 @@ export interface TenantSettings {
   maxContextMessages: number;
   messageRetentionDays: number;
   allowedJids: string[];
+  geminiLastTestedAt: string | null;
 }
 
 export interface TenantConversation {
@@ -41,6 +42,8 @@ export interface TenantActivity {
   metadata: Record<string, unknown>;
   createdAt: string;
 }
+
+export type AiOperationStatus = "success" | "failed";
 
 export interface WhatsAppRuntime {
   status: "disconnected" | "pairing" | "connecting" | "connected";

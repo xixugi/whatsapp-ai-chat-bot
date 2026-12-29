@@ -1,12 +1,38 @@
-import { DashboardShell } from "./components/DashboardShell.js";
+import { lazy, Suspense } from "react";
 import { useDashboard } from "./hooks/useDashboard.js";
-import { AuthPage } from "./pages/AuthPage.js";
-import { ConversationsPage } from "./pages/ConversationsPage.js";
-import { OverviewPage } from "./pages/OverviewPage.js";
-import { SettingsPage } from "./pages/SettingsPage.js";
-import { AdminPage } from "./pages/AdminPage.js";
 import { BrandLogo } from "./components/BrandLogo.js";
 import { useI18n } from "./lib/i18n.js";
+
+const ConversationsPage = lazy(() =>
+  import("./pages/ConversationsPage.js").then((module) => ({
+    default: module.ConversationsPage,
+  })),
+);
+const OverviewPage = lazy(() =>
+  import("./pages/OverviewPage.js").then((module) => ({
+    default: module.OverviewPage,
+  })),
+);
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage.js").then((module) => ({
+    default: module.SettingsPage,
+  })),
+);
+const AdminPage = lazy(() =>
+  import("./pages/AdminPage.js").then((module) => ({
+    default: module.AdminPage,
+  })),
+);
+const AuthPage = lazy(() =>
+  import("./pages/AuthPage.js").then((module) => ({
+    default: module.AuthPage,
+  })),
+);
+const DashboardShell = lazy(() =>
+  import("./components/DashboardShell.js").then((module) => ({
+    default: module.DashboardShell,
+  })),
+);
 
 export function App() {
   const dashboard = useDashboard();
@@ -23,7 +49,11 @@ export function App() {
   }
 
   if (dashboard.view === "auth") {
-    return <AuthPage onSuccess={dashboard.loadDashboard} />;
+    return (
+      <Suspense fallback={<PageLoading />}>
+        <AuthPage onSuccess={dashboard.loadDashboard} />
+      </Suspense>
+    );
   }
 
   if (
@@ -58,45 +88,50 @@ export function App() {
   const snapshot = dashboard.snapshot;
 
   return (
-    <DashboardShell
-      user={user}
-      snapshot={snapshot}
-      error={dashboard.error}
-      notice={dashboard.notice}
-      onLogout={() => void dashboard.logout()}
-    >
-      {(tab) => {
-        if (tab === "admin" && user.isSuperAdmin) {
-          return <AdminPage currentUserId={user.id} />;
-        }
-        if (tab === "conversations") {
-          return (
-            <ConversationsPage
-              snapshot={snapshot}
-              busy={dashboard.busy}
-              run={dashboard.run}
-            />
-          );
-        }
-        if (tab === "settings") {
-          return (
-            <SettingsPage
-              settings={snapshot.settings}
-              activity={snapshot.activity}
-              run={dashboard.run}
-              user={user}
-              onUserUpdated={dashboard.updateUser}
-            />
-          );
-        }
-        return (
-          <OverviewPage
-            snapshot={snapshot}
-            busy={dashboard.busy}
-            run={dashboard.run}
-          />
-        );
-      }}
-    </DashboardShell>
+    <Suspense fallback={<PageLoading />}>
+      <DashboardShell
+        user={user}
+        snapshot={snapshot}
+        error={dashboard.error}
+        notice={dashboard.notice}
+        onLogout={() => void dashboard.logout()}
+      >
+        {(tab) => (
+          <Suspense fallback={<PageLoading />}>
+            {tab === "admin" && user.isSuperAdmin ? (
+              <AdminPage currentUserId={user.id} />
+            ) : tab === "conversations" ? (
+              <ConversationsPage
+                snapshot={snapshot}
+                busy={dashboard.busy}
+                run={dashboard.run}
+              />
+            ) : tab === "settings" ? (
+              <SettingsPage
+                settings={snapshot.settings}
+                activity={snapshot.activity}
+                run={dashboard.run}
+                user={user}
+                onUserUpdated={dashboard.updateUser}
+              />
+            ) : (
+              <OverviewPage
+                snapshot={snapshot}
+                busy={dashboard.busy}
+                run={dashboard.run}
+              />
+            )}
+          </Suspense>
+        )}
+      </DashboardShell>
+    </Suspense>
+  );
+}
+
+function PageLoading() {
+  return (
+    <div className="flex min-h-72 items-center justify-center">
+      <span className="loading loading-dots loading-sm text-accent" />
+    </div>
   );
 }

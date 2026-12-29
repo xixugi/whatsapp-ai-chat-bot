@@ -12,6 +12,7 @@ import {
 import pino from "pino";
 import type { TenantEncryption } from "./encryption.js";
 import { GeminiClient } from "./gemini-client.js";
+import { GeminiApiError } from "./gemini-client.js";
 import type { SaasConfig } from "./saas-config.js";
 import type { TenantRepository } from "./tenant-repository.js";
 import type { WhatsAppRuntime } from "./tenant-types.js";
@@ -208,13 +209,29 @@ export class TenantWorker {
   private async handleOutgoing(message: WAMessage, jid: string, text: string) {
     if (message.key.id && sentMessageIds.delete(message.key.id)) return;
     if (text.startsWith("!")) {
+      const inserted = await this.repository.recordMessage(
+        this.userId,
+        jid,
+        "owner",
+        text,
+        message.key.id ?? undefined,
+      );
+      if (!inserted) return;
       await this.handleCommand(jid, text);
+      this.emitRuntime();
       return;
     }
     await this.repository.touchConversation(this.userId, jid, {
       lastHumanAt: new Date(),
     });
-    await this.repository.recordMessage(this.userId, jid, "owner", text);
+    const inserted = await this.repository.recordMessage(
+      this.userId,
+      jid,
+      "owner",
+      text,
+      message.key.id ?? undefined,
+    );
+    if (!inserted) return;
     const settings = await this.repository.getSettings(this.userId);
     if (
       settings.autoPauseOnHumanReply &&
@@ -243,7 +260,14 @@ export class TenantWorker {
     await this.repository.touchConversation(this.userId, jid, {
       displayName: message.pushName ?? undefined,
     });
-    await this.repository.recordMessage(this.userId, jid, "contact", text);
+    const inserted = await this.repository.recordMessage(
+      this.userId,
+      jid,
+      "contact",
+      text,
+      message.key.id ?? undefined,
+    );
+    if (!inserted) return;
     this.emitRuntime();
     if (!(await this.repository.canAiReply(this.userId, jid))) return;
 
@@ -291,24 +315,49 @@ export class TenantWorker {
       settings.maxContextMessages,
     );
     await this.socket.sendPresenceUpdate("composing", jid);
-    const response = await client.reply(
-      jid,
-      context.map((message) => ({
-        ...message,
-        timestamp: Date.parse(message.timestamp),
-      })),
-    );
-    if (!(await this.repository.canAiReply(this.userId, jid))) return;
-    await this.sendBotMessage(jid, response);
-    await this.repository.recordMessage(this.userId, jid, "ai", response);
-    await this.repository.touchConversation(this.userId, jid, {
-      lastAiAt: new Date(),
-    });
-    await this.recordActivity("ai_reply_sent", {
-      jid,
-      contextMessages: context.length,
-      model: settings.geminiModel,
-    });
+    const startedAt = Date.now();
+    try {
+      const response = await client.reply(
+        jid,
+        context.map((message) => ({
+          ...message,
+          timestamp: Date.parse(message.timestamp),
+        })),
+      );
+      if (!(await this.repository.canAiReply(this.userId, jid))) return;
+      const sent = await this.sendBotMessage(jid, response);
+      await this.repository.recordMessage(
+        this.userId,
+        jid,
+        "ai",
+        response,
+        sent.messageId,
+      );
+      await this.repository.touchConversation(this.userId, jid, {
+        lastAiAt: new Date(),
+      });
+      await this.recordAiMetric({
+        jid,
+        status: "success",
+        model: settings.geminiModel,
+        latencyMs: Date.now() - startedAt,
+      });
+      await this.recordActivity("ai_reply_sent", {
+        jid,
+        contextMessages: context.length,
+        model: settings.geminiModel,
+        latencyMs: Date.now() - startedAt,
+      });
+    } catch (error) {
+      await this.recordAiMetric({
+        jid,
+        status: "failed",
+        model: settings.geminiModel,
+        latencyMs: Date.now() - startedAt,
+        errorCode: error instanceof GeminiApiError ? error.code : "worker",
+      });
+      throw error;
+    }
     await this.setRuntime({ lastError: null });
     this.emitRuntime();
   }
@@ -355,7 +404,8 @@ export class TenantWorker {
     const messageId = generateMessageIDV2(socket.user?.id);
     sentMessageIds.add(messageId);
     try {
-      return await socket.sendMessage(jid, { text }, { messageId });
+      const result = await socket.sendMessage(jid, { text }, { messageId });
+      return { result, messageId };
     } catch (error) {
       sentMessageIds.delete(messageId);
       throw error;
@@ -415,6 +465,24 @@ export class TenantWorker {
       this.logger.error(
         { userId: this.userId, action, error },
         "Failed to record worker activity",
+      );
+    }
+  }
+
+  private async recordAiMetric(values: {
+    jid: string;
+    status: "success" | "failed";
+    model: string;
+    latencyMs: number;
+    retryCount?: number;
+    errorCode?: string;
+  }) {
+    try {
+      await this.repository.recordAiOperation(this.userId, values);
+    } catch (error) {
+      this.logger.error(
+        { userId: this.userId, status: values.status, error },
+        "Failed to record AI operation",
       );
     }
   }
