@@ -11,11 +11,11 @@ export class TenantRepository {
 
   async createUser(email: string, displayName: string, passwordHash: string) {
     const result = await this.pool.query<UserRecord>(
-      `INSERT INTO users(email, display_name, password_hash)
-       VALUES ($1, $2, $3)
+      `INSERT INTO users(email, display_name, password_hash, email_verified)
+       VALUES ($1, $2, $3, false)
        RETURNING id, email, display_name AS "displayName",
          password_hash AS "passwordHash", google_sub AS "googleSub",
-         is_suspended AS "isSuspended"`,
+         is_suspended AS "isSuspended", email_verified AS "emailVerified"`,
       [email.toLowerCase(), displayName.trim(), passwordHash],
     );
     const user = result.rows[0];
@@ -28,7 +28,7 @@ export class TenantRepository {
     const result = await this.pool.query<UserRecord>(
       `SELECT id, email, display_name AS "displayName",
         password_hash AS "passwordHash", google_sub AS "googleSub",
-        is_suspended AS "isSuspended"
+        is_suspended AS "isSuspended", email_verified AS "emailVerified"
        FROM users WHERE email = $1`,
       [email.toLowerCase()],
     );
@@ -39,7 +39,7 @@ export class TenantRepository {
     const result = await this.pool.query<UserRecord>(
       `SELECT id, email, display_name AS "displayName",
         password_hash AS "passwordHash", google_sub AS "googleSub",
-        is_suspended AS "isSuspended"
+        is_suspended AS "isSuspended", email_verified AS "emailVerified"
        FROM users WHERE id = $1`,
       [id],
     );
@@ -48,15 +48,16 @@ export class TenantRepository {
 
   async upsertGoogleUser(email: string, displayName: string, googleSub: string) {
     const result = await this.pool.query<UserRecord>(
-      `INSERT INTO users(email, display_name, google_sub)
-       VALUES ($1, $2, $3)
+      `INSERT INTO users(email, display_name, google_sub, email_verified)
+       VALUES ($1, $2, $3, true)
        ON CONFLICT (email) DO UPDATE
          SET google_sub = EXCLUDED.google_sub,
              display_name = EXCLUDED.display_name,
+             email_verified = true,
              updated_at = now()
        RETURNING id, email, display_name AS "displayName",
          password_hash AS "passwordHash", google_sub AS "googleSub",
-         is_suspended AS "isSuspended"`,
+         is_suspended AS "isSuspended", email_verified AS "emailVerified"`,
       [email.toLowerCase(), displayName, googleSub],
     );
     const user = result.rows[0];
@@ -78,11 +79,12 @@ export class TenantRepository {
     const result = await this.pool.query<UserRecord>(
       `SELECT u.id, u.email, u.display_name AS "displayName",
         u.password_hash AS "passwordHash", u.google_sub AS "googleSub",
-        u.is_suspended AS "isSuspended"
+        u.is_suspended AS "isSuspended", u.email_verified AS "emailVerified"
        FROM login_sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 AND s.expires_at > now()
-         AND u.is_suspended = false`,
+         AND u.is_suspended = false
+         AND u.email_verified = true`,
       [tokenHash],
     );
     return result.rows[0] ?? null;
@@ -92,6 +94,93 @@ export class TenantRepository {
     return this.pool.query("DELETE FROM login_sessions WHERE token_hash = $1", [
       tokenHash,
     ]);
+  }
+
+  async createEmailVerification(userId: string, codeHash: string, expiresAt: Date) {
+    const existing = await this.pool.query<{ sentAt: string }>(
+      `SELECT sent_at::text AS "sentAt"
+       FROM email_verifications WHERE user_id=$1`,
+      [userId],
+    );
+    const sentAt = existing.rows[0]?.sentAt;
+    if (sentAt && Date.now() - new Date(sentAt).getTime() < 60_000) {
+      const remaining = Math.ceil((60_000 - (Date.now() - new Date(sentAt).getTime())) / 1000);
+      return { throttled: true, retryAfter: remaining };
+    }
+    await this.pool.query(
+      `INSERT INTO email_verifications(user_id, code_hash, expires_at, attempts, sent_at)
+       VALUES ($1, $2, $3, 0, now())
+       ON CONFLICT (user_id) DO UPDATE SET
+         code_hash=EXCLUDED.code_hash,
+         expires_at=EXCLUDED.expires_at,
+         attempts=0,
+         sent_at=now()`,
+      [userId, codeHash, expiresAt],
+    );
+    return { throttled: false, retryAfter: 0 };
+  }
+
+  async verifyEmailCode(email: string, codeHash: string) {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query<UserRecord & {
+        expectedHash: string;
+        expiresAt: Date;
+        attempts: number;
+      }>(
+        `SELECT u.id, u.email, u.display_name AS "displayName",
+          u.password_hash AS "passwordHash", u.google_sub AS "googleSub",
+          u.is_suspended AS "isSuspended", u.email_verified AS "emailVerified",
+          v.code_hash AS "expectedHash", v.expires_at AS "expiresAt",
+          v.attempts
+         FROM users u
+         JOIN email_verifications v ON v.user_id=u.id
+         WHERE lower(u.email)=lower($1)
+         FOR UPDATE`,
+        [email],
+      );
+      const record = result.rows[0];
+      if (!record) {
+        await client.query("ROLLBACK");
+        return { status: "missing" as const };
+      }
+      if (record.attempts >= 5 || record.expiresAt.getTime() < Date.now()) {
+        await client.query("DELETE FROM email_verifications WHERE user_id=$1", [record.id]);
+        await client.query("COMMIT");
+        return { status: "expired" as const };
+      }
+      if (record.expectedHash !== codeHash) {
+        await client.query(
+          "UPDATE email_verifications SET attempts=attempts+1 WHERE user_id=$1",
+          [record.id],
+        );
+        await client.query("COMMIT");
+        return { status: "invalid" as const };
+      }
+      await client.query(
+        "UPDATE users SET email_verified=true, updated_at=now() WHERE id=$1",
+        [record.id],
+      );
+      await client.query("DELETE FROM email_verifications WHERE user_id=$1", [record.id]);
+      await client.query("COMMIT");
+      return {
+        status: "verified" as const,
+        user: { ...record, emailVerified: true },
+      };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async deleteUnverifiedUser(userId: string) {
+    await this.pool.query(
+      "DELETE FROM users WHERE id=$1 AND email_verified=false",
+      [userId],
+    );
   }
 
   async getSettings(userId: string): Promise<TenantSettings> {

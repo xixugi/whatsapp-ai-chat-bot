@@ -77,9 +77,10 @@ export class SaasServer {
           input.displayName,
         );
         await this.repository.audit(user.id, "user_registered", {}, request.ip);
-        response
-          .status(201)
-          .json({ user: await this.auth.establishSession(response, user) });
+        response.status(202).json({
+          requiresVerification: true,
+          email: user.email,
+        });
       } catch (error) {
         next(error);
       }
@@ -97,6 +98,40 @@ export class SaasServer {
         const user = await this.auth.login(input.email, input.password);
         await this.repository.audit(user.id, "user_login", {}, request.ip);
         response.json({ user: await this.auth.establishSession(response, user) });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.use(
+      ["/api/auth/verify-email", "/api/auth/resend-verification"],
+      this.throttleLogin,
+    );
+    app.post("/api/auth/verify-email", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const input = z
+          .object({
+            email: z.string().email().max(254),
+            code: z.string().regex(/^\d{6}$/),
+          })
+          .parse(request.body);
+        const user = await this.auth.verifyEmail(input.email, input.code);
+        await this.repository.audit(user.id, "email_verified", {}, request.ip);
+        response.json({ user: await this.auth.establishSession(response, user) });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/auth/resend-verification", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const { email } = z
+          .object({ email: z.string().email().max(254) })
+          .parse(request.body);
+        await this.auth.resendVerification(email);
+        response.status(202).json({ sent: true });
       } catch (error) {
         next(error);
       }
@@ -140,6 +175,8 @@ export class SaasServer {
       if (
         request.path.startsWith("/auth/register") ||
         request.path.startsWith("/auth/login") ||
+        request.path.startsWith("/auth/verify-email") ||
+        request.path.startsWith("/auth/resend-verification") ||
         request.path.startsWith("/auth/google") ||
         request.path.startsWith("/auth/logout")
       ) {

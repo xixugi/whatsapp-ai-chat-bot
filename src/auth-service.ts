@@ -1,7 +1,8 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { hash, verify } from "argon2";
 import type { Request, Response } from "express";
 import type { SaasConfig } from "./saas-config.js";
+import type { EmailService } from "./email-service.js";
 import type { TenantRepository } from "./tenant-repository.js";
 import type { UserRecord } from "./tenant-types.js";
 
@@ -12,6 +13,7 @@ export class AuthService {
   constructor(
     private readonly repository: TenantRepository,
     private readonly config: SaasConfig,
+    private readonly emailService: EmailService,
   ) {}
 
   async register(email: string, password: string, displayName: string) {
@@ -22,7 +24,14 @@ export class AuthService {
       throw new AuthError(409, "Email sudah terdaftar");
     }
     const passwordHash = await hash(password, { memoryCost: 2 ** 16 });
-    return this.repository.createUser(email, displayName, passwordHash);
+    const user = await this.repository.createUser(email, displayName, passwordHash);
+    try {
+      await this.sendVerificationCode(user);
+    } catch (error) {
+      await this.repository.deleteUnverifiedUser(user.id);
+      throw error;
+    }
+    return user;
   }
 
   async login(email: string, password: string) {
@@ -33,12 +42,43 @@ export class AuthService {
     if (!user?.passwordHash || !(await verify(user.passwordHash, password))) {
       throw new AuthError(401, "Email atau password salah");
     }
+    if (!user.emailVerified) {
+      throw new AuthError(
+        403,
+        "Email belum diverifikasi. Masukkan kode yang dikirim ke email.",
+      );
+    }
     return user;
+  }
+
+  async resendVerification(email: string) {
+    const user = await this.repository.findUserByEmail(email);
+    if (!user || user.emailVerified) {
+      return;
+    }
+    await this.sendVerificationCode(user);
+  }
+
+  async verifyEmail(email: string, code: string) {
+    const result = await this.repository.verifyEmailCode(
+      email,
+      verificationHash(email, code),
+    );
+    if (result.status === "expired") {
+      throw new AuthError(400, "Kode kedaluwarsa. Minta kode baru.");
+    }
+    if (result.status === "invalid" || result.status === "missing") {
+      throw new AuthError(400, "Kode verifikasi tidak valid.");
+    }
+    return result.user;
   }
 
   async establishSession(response: Response, user: UserRecord) {
     if (user.isSuspended) {
       throw new AuthError(403, "Akun dinonaktifkan oleh administrator");
+    }
+    if (!user.emailVerified) {
+      throw new AuthError(403, "Email belum diverifikasi");
     }
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(
@@ -168,6 +208,36 @@ export class AuthService {
         user.email.toLowerCase() === this.config.SUPER_ADMIN_EMAIL,
     );
   }
+
+  private async sendVerificationCode(user: UserRecord) {
+    const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+    const expiresAt = new Date(
+      Date.now() + this.config.EMAIL_OTP_MINUTES * 60 * 1000,
+    );
+    const result = await this.repository.createEmailVerification(
+      user.id,
+      verificationHash(user.email, code),
+      expiresAt,
+    );
+    if (result.throttled) {
+      throw new AuthError(
+        429,
+        `Tunggu ${result.retryAfter} detik sebelum meminta kode baru.`,
+      );
+    }
+    try {
+      await this.emailService.sendVerificationCode(
+        user.email,
+        user.displayName,
+        code,
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("RESEND_API_KEY")) {
+        throw new AuthError(503, "Pengiriman email belum dikonfigurasi");
+      }
+      throw new AuthError(502, "Gagal mengirim email verifikasi. Coba lagi.");
+    }
+  }
 }
 
 export class AuthError extends Error {
@@ -194,4 +264,10 @@ export function publicUser(user: UserRecord, isSuperAdmin = false) {
 
 function tokenHash(token: string) {
   return createHash("sha256").update(token).digest("hex");
+}
+
+function verificationHash(email: string, code: string) {
+  return createHash("sha256")
+    .update(`${email.toLowerCase()}:${code}`)
+    .digest("hex");
 }

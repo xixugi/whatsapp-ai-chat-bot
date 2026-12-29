@@ -5,6 +5,7 @@ import { TenantEncryption } from "./encryption.js";
 import { saasConfig } from "./saas-config.js";
 import { SaasServer } from "./saas-server.js";
 import { TenantRepository } from "./tenant-repository.js";
+import { EmailService } from "./email-service.js";
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
 
@@ -13,7 +14,7 @@ async function main() {
   await database.migrate();
   const repository = new TenantRepository(database.pool);
   const encryption = new TenantEncryption(saasConfig.MASTER_ENCRYPTION_KEY);
-  const auth = new AuthService(repository, saasConfig);
+  const auth = new AuthService(repository, saasConfig, new EmailService(saasConfig));
   const server = new SaasServer(repository, auth, encryption, saasConfig);
   await server.start();
   logger.info(

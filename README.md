@@ -235,6 +235,9 @@ bun run dev:web
 | `SESSION_DAYS` | Tidak | Masa login session, default 14 hari. |
 | `COOKIE_SECURE` | Production | `true` ketika memakai HTTPS. |
 | `SUPER_ADMIN_EMAIL` | Tidak | Email akun yang boleh membuka dashboard Super Admin. |
+| `RESEND_API_KEY` | Registrasi email | API key Resend untuk mengirim kode OTP. |
+| `EMAIL_FROM` | Registrasi email | Sender domain terverifikasi, default `Wabot <noreply@xixugi.io>`. |
+| `EMAIL_OTP_MINUTES` | Tidak | Masa berlaku OTP, default 10 menit. |
 | `WHATSAPP_AUTH_DIR` | Tidak | Root volume auth per tenant. |
 | `LOG_LEVEL` | Tidak | Level Pino. |
 | `NODE_ENV` | Ya production | Gunakan `production`. |
@@ -280,6 +283,7 @@ Tidak ada `GEMINI_API_KEY` global. Setiap user memasukkan API key Gemini di dash
 ### Email/password
 
 - Registrasi memerlukan email, nama, dan password minimal 10 karakter.
+- Registrasi email mengirim kode 6 digit dan baru membuat session setelah OTP valid.
 - Password disimpan sebagai hash Argon2.
 - Email dinormalisasi ke lowercase.
 - Session random 256-bit di cookie; hash token disimpan di database.

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { post } from "../api.js";
 import { messageOf } from "../lib/format.js";
 import { Icon } from "../components/Icon.js";
@@ -8,6 +8,15 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pendingEmail, setPendingEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [resendIn, setResendIn] = useState(0);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = window.setTimeout(() => setResendIn((value) => value - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendIn]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -15,12 +24,53 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
     setError("");
     const data = new FormData(event.currentTarget);
     try {
-      await post(`/api/auth/${mode}`, {
+      const response = await post<{
+        requiresVerification?: boolean;
+        email?: string;
+      }>(`/api/auth/${mode}`, {
         email: data.get("email"),
         password: data.get("password"),
         ...(mode === "register" ? { displayName: data.get("displayName") } : {}),
       });
+      if (response.requiresVerification && response.email) {
+        setPendingEmail(response.email);
+        setResendIn(60);
+        return;
+      }
       await onSuccess();
+    } catch (caught) {
+      const message = messageOf(caught);
+      if (mode === "login" && message.includes("belum diverifikasi")) {
+        setPendingEmail(String(data.get("email") ?? ""));
+        setResendIn(0);
+      } else {
+        setError(message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verify(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await post("/api/auth/verify-email", { email: pendingEmail, code });
+      await onSuccess();
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resend() {
+    setBusy(true);
+    setError("");
+    try {
+      await post("/api/auth/resend-verification", { email: pendingEmail });
+      setResendIn(60);
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
@@ -87,55 +137,115 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
         </div>
 
         <div className="mx-auto my-auto w-full max-w-md py-12 lg:py-8">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">
-              {mode === "login" ? "Selamat datang kembali" : "Buat workspace"}
-            </p>
-            <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">{mode === "login" ? "Masuk ke akunmu" : "Mulai dari sini"}</h2>
-            <span className="mt-3 block text-sm leading-6 text-base-content/55">
-              {mode === "login"
-                ? "Kelola percakapan dan perangkat WhatsApp dari satu tempat."
-                : "Buat akun untuk menghubungkan WhatsApp dan menyiapkan AI."}
-            </span>
-          </div>
+          {pendingEmail ? (
+            <>
+              <div className="mb-8 grid size-12 place-items-center rounded-box bg-accent/10 text-accent">
+                <Icon name="key" />
+              </div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">Satu langkah lagi</p>
+              <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Cek email kamu</h2>
+              <p className="mt-3 text-sm leading-6 text-base-content/55">
+                Masukkan kode 6 digit yang dikirim ke{" "}
+                <strong className="font-mono text-xs text-base-content">{pendingEmail}</strong>.
+              </p>
+              <form className="mt-8 flex flex-col gap-4" onSubmit={verify}>
+                <label className="form-control gap-2">
+                  <span className="label-text font-semibold">Kode verifikasi</span>
+                  <input
+                    className="input input-bordered w-full text-center font-mono text-2xl tracking-[0.45em]"
+                    value={code}
+                    onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="\d{6}"
+                    minLength={6}
+                    maxLength={6}
+                    autoFocus
+                    required
+                    placeholder="000000"
+                  />
+                </label>
+                {error && <div role="alert" className="alert alert-error text-sm">{error}</div>}
+                <button className="btn btn-accent mt-2 w-full" disabled={busy || code.length !== 6}>
+                  {busy ? <span className="loading loading-spinner loading-sm" /> : "Verifikasi & masuk"}
+                </button>
+              </form>
+              <div className="mt-5 flex items-center justify-between text-xs">
+                <button
+                  className="btn btn-ghost btn-sm px-0"
+                  disabled={busy || resendIn > 0}
+                  onClick={() => void resend()}
+                  type="button"
+                >
+                  {resendIn > 0 ? `Kirim ulang dalam ${resendIn}s` : "Kirim ulang kode"}
+                </button>
+                <button
+                  className="link link-hover text-base-content/45"
+                  disabled={busy}
+                  type="button"
+                  onClick={() => {
+                    setPendingEmail("");
+                    setCode("");
+                    setError("");
+                  }}
+                >
+                  Ganti email
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">
+                  {mode === "login" ? "Selamat datang kembali" : "Buat workspace"}
+                </p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">{mode === "login" ? "Masuk ke akunmu" : "Mulai dari sini"}</h2>
+                <span className="mt-3 block text-sm leading-6 text-base-content/55">
+                  {mode === "login"
+                    ? "Kelola percakapan dan perangkat WhatsApp dari satu tempat."
+                    : "Buat akun untuk menghubungkan WhatsApp dan menyiapkan AI."}
+                </span>
+              </div>
 
-          <div className="tabs tabs-box mt-8 grid grid-cols-2 bg-base-200" role="tablist">
-            <button role="tab" className={`tab ${mode === "login" ? "tab-active bg-accent! text-accent-content!" : ""}`} onClick={() => setMode("login")}>Masuk</button>
-            <button role="tab" className={`tab ${mode === "register" ? "tab-active bg-accent! text-accent-content!" : ""}`} onClick={() => setMode("register")}>Daftar</button>
-          </div>
+              <div className="tabs tabs-box mt-8 grid grid-cols-2 bg-base-200" role="tablist">
+                <button role="tab" className={`tab ${mode === "login" ? "tab-active bg-accent! text-accent-content!" : ""}`} onClick={() => setMode("login")}>Masuk</button>
+                <button role="tab" className={`tab ${mode === "register" ? "tab-active bg-accent! text-accent-content!" : ""}`} onClick={() => setMode("register")}>Daftar</button>
+              </div>
 
-          <a className="btn btn-outline mt-5 w-full font-medium" href="/api/auth/google">
-            <span className="text-base font-black text-info">G</span>
-            Lanjutkan dengan Google
-          </a>
-          <div className="divider text-[10px] uppercase tracking-widest text-base-content/35">atau gunakan email</div>
+              <a className="btn btn-outline mt-5 w-full font-medium" href="/api/auth/google">
+                <span className="text-base font-black text-info">G</span>
+                Lanjutkan dengan Google
+              </a>
+              <div className="divider text-[10px] uppercase tracking-widest text-base-content/35">atau gunakan email</div>
 
-          <form className="flex flex-col gap-4" onSubmit={submit}>
-            {mode === "register" && (
-              <label className="form-control gap-1.5">
-                <span className="label-text font-semibold">Nama lengkap</span>
-                <input className="input input-bordered w-full" name="displayName" minLength={2} required autoComplete="name" placeholder="Nama yang ingin ditampilkan" />
-              </label>
-            )}
-            <label className="form-control gap-1.5">
-              <span className="label-text font-semibold">Email</span>
-              <input className="input input-bordered w-full" name="email" type="email" required autoComplete="email" placeholder="kamu@example.com" />
-            </label>
-            <label className="form-control gap-1.5">
-              <span className="label-text font-semibold">Password</span>
-              <input className="input input-bordered w-full" name="password" type="password" minLength={10} required autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder="Minimal 10 karakter" />
-            </label>
-            {error && <div role="alert" className="alert alert-error text-sm">{error}</div>}
-            <button className="btn btn-accent mt-2 w-full justify-between" disabled={busy}>
-              <span>{busy ? "Memproses..." : mode === "login" ? "Masuk ke workspace" : "Buat akun"}</span>
-              {!busy && <Icon name="arrow" className="size-4" />}
-            </button>
-          </form>
+              <form className="flex flex-col gap-4" onSubmit={submit}>
+                {mode === "register" && (
+                  <label className="form-control gap-1.5">
+                    <span className="label-text font-semibold">Nama lengkap</span>
+                    <input className="input input-bordered w-full" name="displayName" minLength={2} required autoComplete="name" placeholder="Nama yang ingin ditampilkan" />
+                  </label>
+                )}
+                <label className="form-control gap-1.5">
+                  <span className="label-text font-semibold">Email</span>
+                  <input className="input input-bordered w-full" name="email" type="email" required autoComplete="email" placeholder="kamu@example.com" />
+                </label>
+                <label className="form-control gap-1.5">
+                  <span className="label-text font-semibold">Password</span>
+                  <input className="input input-bordered w-full" name="password" type="password" minLength={10} required autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder="Minimal 10 karakter" />
+                </label>
+                {error && <div role="alert" className="alert alert-error text-sm">{error}</div>}
+                <button className="btn btn-accent mt-2 w-full justify-between" disabled={busy}>
+                  <span>{busy ? "Memproses..." : mode === "login" ? "Masuk ke workspace" : "Kirim kode verifikasi"}</span>
+                  {!busy && <Icon name="arrow" className="size-4" />}
+                </button>
+              </form>
 
-          <p className="mx-2 mt-6 text-center text-[10px] leading-5 text-base-content/35">
-            Dengan melanjutkan, kamu tetap memegang kontrol penuh atas data dan
-            percakapan di workspace.
-          </p>
+              <p className="mx-2 mt-6 text-center text-[10px] leading-5 text-base-content/35">
+                Dengan melanjutkan, kamu tetap memegang kontrol penuh atas data dan
+                percakapan di workspace.
+              </p>
+            </>
+          )}
         </div>
         <div className="flex items-center justify-between text-[10px] text-base-content/40">
           <span>© 2026 Wabot</span>

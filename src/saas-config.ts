@@ -20,6 +20,15 @@ const schema = z.object({
     .email()
     .transform((email) => email.toLowerCase())
     .optional(),
+  RESEND_API_KEY: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().min(1).optional(),
+  ),
+  EMAIL_FROM: z
+    .string()
+    .min(3)
+    .default("Wabot <noreply@xixugi.io>"),
+  EMAIL_OTP_MINUTES: z.coerce.number().int().min(5).max(30).default(10),
   START_WHATSAPP_WORKERS: booleanSchema.default(true),
   COOKIE_SECURE: booleanSchema.default(false),
   GOOGLE_CLIENT_ID: z.string().optional(),
