@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon.js";
 import { SectionTitle } from "../components/SectionTitle.js";
 import { WebhookLogPanel } from "../components/WebhookLogPanel.js";
 import { useI18n } from "../lib/i18n.js";
+import { AccountSettings } from "../components/AccountSettings.js";
 
 const personaTemplate = `Kamu adalah asisten WhatsApp milik [NAMA KAMU].
 
@@ -30,9 +31,13 @@ import type { Snapshot, TenantSettings } from "../types.js";
 export function SettingsPage({
   settings,
   run,
+  user,
+  onUserUpdated,
 }: {
   settings: TenantSettings;
   run: (action: () => Promise<Snapshot>, message?: string) => Promise<void>;
+  user: import("../types.js").User;
+  onUserUpdated: (user: import("../types.js").User) => void;
 }) {
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState(settings.geminiModel);
@@ -81,6 +86,7 @@ export function SettingsPage({
 
   return (
     <section className="flex flex-col gap-6">
+      <AccountSettings user={user} onUserUpdated={onUserUpdated} />
       <div className="flex flex-col justify-between gap-5 xl:flex-row xl:items-end xl:gap-12">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">{t("settingsEyebrow")}</p>

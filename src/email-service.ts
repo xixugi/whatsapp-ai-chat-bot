@@ -25,6 +25,17 @@ export class EmailService {
     );
   }
 
+  async sendEmailChangeCode(email: string, displayName: string, code: string) {
+    return this.sendOtpEmail(
+      email,
+      displayName,
+      code,
+      "Confirm your new email",
+      "use this code to confirm the new email address for your Wabot account",
+      "Your Wabot email-change code is",
+    );
+  }
+
   private async sendOtpEmail(
     email: string,
     displayName: string,

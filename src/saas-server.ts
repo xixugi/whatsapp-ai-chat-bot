@@ -53,7 +53,7 @@ export class SaasServer {
       next();
     });
     app.use(cookieParser());
-    app.use(express.json({ limit: "32kb" }));
+    app.use(express.json({ limit: "1mb" }));
 
     app.get("/health", async (_request, response) => {
       await this.repository.health();
@@ -386,6 +386,124 @@ export class SaasServer {
         );
         this.notify(user.id);
         response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.put("/api/account/profile", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const input = z
+          .object({
+            displayName: z.string().trim().min(2).max(80).optional(),
+            avatar: z
+              .string()
+              .max(450_000)
+              .nullable()
+              .optional()
+              .refine(
+                (value) =>
+                  value === null ||
+                  value === undefined ||
+                  /^preset-[a-z0-9-]+$/.test(value) ||
+                  /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value),
+                "Avatar format is not supported",
+              ),
+          })
+          .strict()
+          .parse(request.body);
+        if (
+          input.displayName &&
+          !(await this.repository.isDisplayNameAvailableFor(
+            input.displayName,
+            user.id,
+          ))
+        ) {
+          response.status(409).json({ error: "Username is already in use" });
+          return;
+        }
+        await this.repository.updateProfile(user.id, input);
+        await this.repository.audit(
+          user.id,
+          "profile_updated",
+          {
+            displayNameChanged: Boolean(input.displayName),
+            avatarChanged: input.avatar !== undefined,
+          },
+          request.ip,
+        );
+        const updated = await this.repository.findUserById(user.id);
+        if (!updated) throw new Error("User disappeared during profile update");
+        response.json({ user: publicUser(updated, this.auth.isSuperAdmin(updated)) });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.put("/api/account/password", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const input = z
+          .object({
+            currentPassword: z.string().min(1).max(256),
+            newPassword: z.string().min(12).max(256),
+          })
+          .parse(request.body);
+        await this.auth.changePassword(
+          user,
+          input.currentPassword,
+          input.newPassword,
+        );
+        await this.repository.audit(
+          user.id,
+          "password_changed",
+          { sessionsRevoked: true },
+          request.ip,
+        );
+        response.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/account/email-change", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const { email } = z
+          .object({ email: z.string().trim().toLowerCase().email().max(254) })
+          .parse(request.body);
+        await this.auth.requestEmailChange(user, email);
+        await this.repository.audit(
+          user.id,
+          "email_change_requested",
+          { pendingEmail: email },
+          request.ip,
+        );
+        response.status(202).json({ pendingEmail: email });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/account/email-change/confirm", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const { code } = z
+          .object({ code: z.string().regex(/^\d{6}$/) })
+          .parse(request.body);
+        await this.auth.confirmEmailChange(user, code);
+        await this.repository.audit(
+          user.id,
+          "email_changed",
+          {},
+          request.ip,
+        );
+        response.status(204).end();
       } catch (error) {
         next(error);
       }

@@ -258,6 +258,43 @@ export class AuthService {
     );
   }
 
+  async changePassword(user: UserRecord, currentPassword: string, newPassword: string) {
+    if (!user.passwordHash || !(await verify(user.passwordHash, currentPassword))) {
+      throw new AuthError(400, "Current password is incorrect");
+    }
+    assertStrongPassword(newPassword);
+    await this.repository.updatePassword(
+      user.id,
+      await hash(newPassword, { memoryCost: 2 ** 16 }),
+      true,
+    );
+  }
+
+  async requestEmailChange(user: UserRecord, email: string) {
+    const existing = await this.repository.findUserByEmail(email);
+    if (existing && existing.id !== user.id) {
+      throw new AuthError(409, "Email is already in use");
+    }
+    await this.repository.setPendingEmail(user.id, email);
+    try {
+      await this.sendEmailChangeCode({ ...user, pendingEmail: email });
+    } catch (error) {
+      await this.repository.setPendingEmail(user.id, "");
+      if (error instanceof AuthError) throw error;
+      throw new AuthError(502, "Failed to send verification email");
+    }
+  }
+
+  async confirmEmailChange(user: UserRecord, code: string) {
+    const result = await this.repository.confirmEmailChange(
+      user.id,
+      verificationHash(`${user.id}:email-change`, code),
+    );
+    if (result.status === "expired") throw new AuthError(400, "Verification code expired");
+    if (result.status !== "verified") throw new AuthError(400, "Invalid verification code");
+    await this.repository.revokeUserSessions(user.id);
+  }
+
   private async sendVerificationCode(user: UserRecord) {
     const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
     const expiresAt = new Date(
@@ -274,6 +311,7 @@ export class AuthService {
         `Tunggu ${result.retryAfter} detik sebelum meminta kode baru.`,
       );
     }
+
     try {
       await this.emailService.sendVerificationCode(
         user.email,
@@ -286,6 +324,27 @@ export class AuthService {
       }
       throw new AuthError(502, "Gagal mengirim email verifikasi. Coba lagi.");
     }
+  }
+
+  private async sendEmailChangeCode(user: UserRecord) {
+    if (!user.pendingEmail) return;
+    const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+    const result = await this.repository.createEmailVerification(
+      user.id,
+      verificationHash(`${user.id}:email-change`, code),
+      new Date(Date.now() + this.config.EMAIL_OTP_MINUTES * 60 * 1000),
+    );
+    if (result.throttled) {
+      throw new AuthError(
+        429,
+        `Wait ${result.retryAfter} seconds before requesting another code.`,
+      );
+    }
+    await this.emailService.sendEmailChangeCode(
+      user.pendingEmail,
+      user.displayName,
+      code,
+    );
   }
 }
 
@@ -323,6 +382,8 @@ export function publicUser(user: UserRecord, isSuperAdmin = false) {
     id: user.id,
     email: user.email,
     displayName: user.displayName,
+    avatar: user.avatar,
+    pendingEmail: user.pendingEmail,
     isSuperAdmin,
     providers: {
       password: Boolean(user.passwordHash),

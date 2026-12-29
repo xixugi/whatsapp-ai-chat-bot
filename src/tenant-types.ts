@@ -6,6 +6,8 @@ export interface UserRecord {
   googleSub: string | null;
   isSuspended: boolean;
   emailVerified: boolean;
+  avatar: string | null;
+  pendingEmail: string | null;
 }
 
 export interface TenantSettings {

@@ -10,6 +10,8 @@ session, conversations, settings, encrypted Gemini key, and takeover state.
 - Email verification and password-reset OTP
 - Unique username/email validation
 - Strong password requirements
+- Editable account profile with upload or free original avatar pack
+- Email-change verification and password update with session revocation
 - English and Indonesian UI; English is the default
 - Per-user WhatsApp QR pairing and persistent Baileys sessions
 - Global BRB mode and per-conversation AI pause/resume

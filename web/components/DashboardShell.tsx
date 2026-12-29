@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { firstName, initials } from "../lib/format.js";
+import { firstName } from "../lib/format.js";
 import { readTab, setTab, type DashboardTab } from "../lib/navigation.js";
 import type { Snapshot, User } from "../types.js";
 import { ConnectionPill } from "./ConnectionPill.js";
 import { Icon } from "./Icon.js";
 import { LanguageToggle, useI18n } from "../lib/i18n.js";
+import { BrandLogo } from "./BrandLogo.js";
+import { Avatar } from "./Avatar.js";
 
 const tabIds: Array<{ id: DashboardTab; icon: "activity" | "chat" | "settings" | "admin" }> = [
   { id: "overview", icon: "activity" },
@@ -58,7 +60,7 @@ export function DashboardShell({
             </label>
           </div>
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <span className="hidden size-9 place-items-center rounded-lg bg-accent font-black text-accent-content sm:grid lg:hidden">W</span>
+            <span className="hidden sm:block lg:hidden"><BrandLogo className="size-9" /></span>
             <div>
               <p className="text-[9px] font-bold uppercase tracking-[0.13em] text-base-content/40 max-sm:hidden">{t("workspace")}</p>
               <h1 className="text-base font-semibold tracking-tight sm:text-lg">{t("hello")}, {firstName(user.displayName)}</h1>
@@ -106,7 +108,7 @@ export function DashboardShell({
         <label htmlFor="dashboard-drawer" aria-label={t("closeMenu")} className="drawer-overlay" />
         <aside className="flex min-h-full w-[246px] flex-col border-r border-neutral-content/5 bg-neutral p-5 text-neutral-content">
           <div className="flex items-center gap-3 px-2">
-            <span className="grid size-10 place-items-center rounded-xl bg-accent font-black text-accent-content">W</span>
+            <BrandLogo />
             <div>
               <strong className="block text-base">Wabot</strong>
               <span className="block text-[10px] text-neutral-content/40">{t("humanFirst")}</span>
@@ -130,7 +132,7 @@ export function DashboardShell({
 
           <div className="mt-6 border-t border-neutral-content/10 px-1 pt-5">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-neutral-content/10 text-[10px] font-bold">{initials(user.displayName)}</span>
+              <Avatar name={user.displayName} avatar={user.avatar} className="w-9" />
               <div className="min-w-0">
                 <p className="truncate text-xs font-semibold">{user.displayName}</p>
                 <span className="block truncate text-[9px] text-neutral-content/35">{user.email}</span>

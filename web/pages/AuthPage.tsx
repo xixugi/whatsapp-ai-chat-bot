@@ -4,6 +4,7 @@ import { messageOf } from "../lib/format.js";
 import { Icon } from "../components/Icon.js";
 import { AiChatBubble } from "../components/AiChatBubble.js";
 import { LanguageToggle, useI18n } from "../lib/i18n.js";
+import { BrandLogo } from "../components/BrandLogo.js";
 
 type Availability = "idle" | "checking" | "available" | "taken";
 
@@ -203,7 +204,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
     <div className="grid min-h-screen bg-base-200 lg:grid-cols-[1.08fr_.92fr]">
       <section className="hidden min-h-screen flex-col overflow-hidden bg-neutral px-12 py-11 text-neutral-content lg:flex xl:px-20">
         <a className="flex items-center gap-3 text-neutral-content" href="/">
-          <span className="grid size-10 place-items-center rounded-xl bg-accent font-black text-accent-content">W</span>
+          <BrandLogo />
           <div>
             <strong className="block text-base">Wabot</strong>
             <span className="block text-[10px] text-neutral-content/45">Human-first assistant</span>
@@ -249,9 +250,9 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
       </section>
 
       <section className="flex min-h-screen flex-col bg-base-100 px-6 py-7 sm:px-10 lg:px-12 xl:px-20">
-        <div className="flex items-center justify-between">
-          <a className="flex items-center gap-3" href="/">
-            <span className="grid size-10 place-items-center rounded-xl bg-accent font-black text-accent-content">W</span>
+        <div className="flex items-center justify-between lg:justify-end">
+          <a className="flex items-center gap-3 lg:hidden" href="/">
+            <BrandLogo />
             <div><strong className="block">Wabot</strong><span className="block text-[10px] text-base-content/45">Human-first assistant</span></div>
           </a>
           <LanguageToggle compact />

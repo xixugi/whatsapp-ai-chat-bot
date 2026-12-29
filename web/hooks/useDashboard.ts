@@ -64,6 +64,10 @@ export function useDashboard() {
     setView("auth");
   }
 
+  function updateUser(nextUser: User) {
+    setUser(nextUser);
+  }
+
   return {
     view,
     user,
@@ -74,5 +78,6 @@ export function useDashboard() {
     loadDashboard,
     run,
     logout,
+    updateUser,
   };
 }

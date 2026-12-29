@@ -3,6 +3,8 @@ export interface User {
   email: string;
   displayName: string;
   isSuperAdmin: boolean;
+  avatar: string | null;
+  pendingEmail: string | null;
   providers: {
     password: boolean;
     google: boolean;
@@ -48,6 +50,7 @@ export interface AdminUser {
   id: string;
   email: string;
   displayName: string;
+  avatar: string | null;
   isSuspended: boolean;
   createdAt: string;
   whatsappStatus: Runtime["status"];

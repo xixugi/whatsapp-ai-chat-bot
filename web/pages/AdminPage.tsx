@@ -20,6 +20,7 @@ import { api } from "../api.js";
 import { messageOf } from "../lib/format.js";
 import type { AdminDashboard, AdminUser } from "../types.js";
 import { useI18n } from "../lib/i18n.js";
+import { Avatar } from "../components/Avatar.js";
 
 type UserAction = "suspend" | "activate" | "pause-ai" | "revoke-sessions";
 
@@ -271,11 +272,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                   <tr key={user.id}>
                     <td>
                       <div className="flex items-center gap-3">
-                        <div className="avatar placeholder">
-                          <div className="w-9 rounded-lg bg-accent/10 text-xs font-bold text-accent">
-                            <span>{user.displayName.slice(0, 2).toUpperCase()}</span>
-                          </div>
-                        </div>
+                        <Avatar name={user.displayName} avatar={user.avatar} className="w-9" />
                         <div>
                           <div className="font-semibold">{user.displayName}</div>
                           <div className="max-w-52 truncate font-mono text-[9px] text-base-content/40">{user.email}</div>
