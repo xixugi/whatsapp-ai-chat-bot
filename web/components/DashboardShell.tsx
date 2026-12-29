@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { firstName } from "../lib/format.js";
 import { readTab, setTab, type DashboardTab } from "../lib/navigation.js";
 import type { Snapshot, User } from "../types.js";
@@ -7,6 +7,7 @@ import { Icon } from "./Icon.js";
 import { LanguageToggle, useI18n } from "../lib/i18n.js";
 import { BrandLogo } from "./BrandLogo.js";
 import { Avatar } from "./Avatar.js";
+import { api } from "../api.js";
 
 const tabIds: Array<{ id: DashboardTab; icon: "activity" | "chat" | "settings" | "admin" }> = [
   { id: "overview", icon: "activity" },
@@ -31,6 +32,8 @@ export function DashboardShell({
 }) {
   const [tab, setActiveTab] = useState(readTab);
   const { t } = useI18n();
+  const unreadCount = snapshot.notifications.filter((item) => !item.readAt).length;
+  const previousNotificationId = useRef(snapshot.notifications[0]?.id);
   const labelFor = (id: DashboardTab) =>
     id === "overview" ? t("overview") :
     id === "conversations" ? t("conversations") :
@@ -42,6 +45,20 @@ export function DashboardShell({
   useEffect(() => {
     if (tab === "admin" && !user.isSuperAdmin) setTab("overview");
   }, [tab, user.isSuperAdmin]);
+
+  useEffect(() => {
+    const latest = snapshot.notifications[0];
+    if (
+      latest &&
+      latest.id !== previousNotificationId.current &&
+      !latest.readAt &&
+      "Notification" in window &&
+      Notification.permission === "granted"
+    ) {
+      new Notification(latest.title, { body: latest.body });
+    }
+    previousNotificationId.current = latest?.id;
+  }, [snapshot.notifications]);
 
   useEffect(() => {
     const change = () => setActiveTab(readTab());
@@ -67,6 +84,50 @@ export function DashboardShell({
             </div>
           </div>
           <ConnectionPill status={snapshot.runtime.status} />
+          <div className="dropdown dropdown-end">
+            <button className="btn btn-ghost btn-square btn-sm" tabIndex={0} type="button" aria-label={t("notifications")}>
+              <div className="indicator">
+                <Icon name="activity" />
+                {unreadCount > 0 && (
+                  <span className="badge badge-error badge-xs indicator-item">{Math.min(unreadCount, 9)}{unreadCount > 9 ? "+" : ""}</span>
+                )}
+              </div>
+            </button>
+            <div className="dropdown-content z-50 mt-3 w-[min(340px,calc(100vw-24px))] rounded-box border border-base-300 bg-base-100 p-3 shadow-xl" tabIndex={0}>
+              <div className="flex items-center justify-between px-1 pb-2">
+                <strong className="text-sm">{t("notifications")}</strong>
+                <span className="text-[10px] text-base-content/40">{unreadCount} {t("unread")}</span>
+              </div>
+              <div className="max-h-72 overflow-auto">
+                {snapshot.notifications.slice(0, 8).map((item) => (
+                  <button
+                    className={`w-full border-b border-base-200 px-2 py-3 text-left last:border-0 ${item.readAt ? "opacity-60" : "bg-accent/5"}`}
+                    onClick={() => {
+                      if (!item.readAt) void api(`/api/notifications/${item.id}/read`, { method: "POST" });
+                    }}
+                    type="button"
+                    key={item.id}
+                  >
+                    <strong className="block text-xs">{item.title}</strong>
+                    <span className="mt-1 block text-[10px] leading-4 text-base-content/55">{item.body}</span>
+                    <time className="mt-1 block text-[9px] text-base-content/30">{new Date(item.createdAt).toLocaleString()}</time>
+                  </button>
+                ))}
+                {snapshot.notifications.length === 0 && (
+                  <p className="px-2 py-8 text-center text-xs text-base-content/40">{t("noNotifications")}</p>
+                )}
+              </div>
+              {"Notification" in window && Notification.permission === "default" && (
+                <button
+                  className="btn btn-ghost btn-xs mt-2 w-full"
+                  onClick={() => void Notification.requestPermission()}
+                  type="button"
+                >
+                  {t("enableAlerts")}
+                </button>
+              )}
+            </div>
+          </div>
           <LanguageToggle compact />
         </header>
 

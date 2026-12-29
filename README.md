@@ -271,6 +271,10 @@ Tenant APIs use the session cookie. Mutating browser requests must originate fro
 | `/api/privacy/message-history` | DELETE | Delete stored message history |
 | `/api/account/export` | GET | Download the current user's workspace data |
 | `/api/account` | DELETE | Permanently delete the current account |
+| `/api/knowledge` | GET, PUT | List and save tenant knowledge documents |
+| `/api/playground` | POST | Test persona and knowledge-base replies safely |
+| `/api/account/sessions` | GET | List active login sessions |
+| `/api/notifications` | GET | List workspace notifications |
 | `/api/takeover` | POST | Enable/disable global takeover |
 | `/api/chats/:jid` | POST | Pause/resume one chat |
 
@@ -326,6 +330,12 @@ Add future production schema changes as new numbered migration files.
 `MASTER_ENCRYPTION_KEY` protects tenant AI keys. Losing it makes stored keys
 unreadable. Rotation requires decrypting with the old key and re-encrypting
 before retiring it.
+
+Operational audit events are retained for 365 days, notifications for 90 days,
+and rate-limit events for 30 days. High-volume deployments should partition
+`messages` and `ai_operations` by month before they reach tens of millions of
+rows; retention deletes can then detach and archive old partitions without
+locking current traffic.
 
 ## VPS deployment
 

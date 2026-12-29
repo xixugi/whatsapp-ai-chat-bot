@@ -7,6 +7,7 @@ import { useI18n } from "../lib/i18n.js";
 import { initials } from "../lib/format.js";
 import { pageCount } from "../lib/activity.js";
 import type { ConversationPage, Snapshot } from "../types.js";
+import { ConversationDrawer } from "../components/ConversationDrawer.js";
 
 const pageSize = 10;
 
@@ -33,6 +34,7 @@ export function ConversationsPage({
   });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [selected, setSelected] = useState<ConversationPage["items"][number] | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -165,25 +167,35 @@ export function ConversationsPage({
                   </div>
                   <span className={`flex items-center gap-2 text-[10px] font-semibold max-md:pl-13 ${conversation.mode === "ai" ? "text-success" : "text-base-content/45"}`}>
                     <i className={`status size-2 ${conversation.mode === "ai" ? "status-success" : "status-neutral"}`} />
-                    {conversation.mode === "ai" ? t("guardedByAi") : "Manual"}
+                    {conversation.needsReview ? t("requiresHumanReview") : conversation.mode === "ai" ? t("guardedByAi") : "Manual"}
                   </span>
-                  <button
-                    className="btn btn-ghost btn-sm justify-end px-1 text-[10px] max-sm:btn-square"
-                    disabled={!snapshot.settings.globalAiEnabled || busy}
-                    onClick={async () => {
-                      const succeeded = await run(() =>
-                        post(`/api/chats/${encodeURIComponent(conversation.jid)}`, {
-                          enabled: conversation.mode !== "ai",
-                        }),
-                      );
-                      if (succeeded) await load();
-                    }}
-                  >
-                    <span className="max-sm:hidden">
-                      {conversation.mode === "ai" ? t("takeOver") : t("activateAi")}
-                    </span>
-                    <Icon name="chevron" className="size-4" />
-                  </button>
+                  <div className="flex justify-end">
+                    <button
+                      className="btn btn-ghost btn-sm px-1 text-[10px] max-sm:btn-square"
+                      disabled={!snapshot.settings.globalAiEnabled || busy}
+                      onClick={async () => {
+                        const succeeded = await run(() =>
+                          post(`/api/chats/${encodeURIComponent(conversation.jid)}`, {
+                            enabled: conversation.mode !== "ai",
+                          }),
+                        );
+                        if (succeeded) await load();
+                      }}
+                    >
+                      <span className="max-sm:hidden">
+                        {conversation.mode === "ai" ? t("takeOver") : t("activateAi")}
+                      </span>
+                      <Icon name="chevron" className="size-4" />
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-square btn-sm"
+                      onClick={() => setSelected(conversation)}
+                      type="button"
+                      aria-label={t("openConversation")}
+                    >
+                      <Icon name="chat" className="size-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -203,6 +215,13 @@ export function ConversationsPage({
           </>
         )}
       </article>
+      {selected && (
+        <ConversationDrawer
+          conversation={selected}
+          onClose={() => setSelected(null)}
+          onSnapshot={() => void load()}
+        />
+      )}
     </section>
   );
 }

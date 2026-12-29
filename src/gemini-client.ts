@@ -17,6 +17,11 @@ interface GeminiResponse {
   error?: {
     message?: string;
   };
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    totalTokenCount?: number;
+  };
 }
 
 export class GeminiApiError extends Error {
@@ -66,6 +71,8 @@ Jangan mengaku secara faktual sebagai pemilik nomor, mengarang pengalaman pribad
 Jika tidak yakin tentang sesuatu, katakan dengan natural dan jangan mengarang.`;
 
 export class GeminiClient {
+  lastUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+
   constructor(private readonly config: GeminiConfig) {}
 
   async reply(jid: string, messages: ConversationMessage[]) {
@@ -109,6 +116,11 @@ export class GeminiClient {
       ?.map((part) => part.text ?? "")
       .join("")
       .trim();
+    this.lastUsage = {
+      inputTokens: payload.usageMetadata?.promptTokenCount ?? 0,
+      outputTokens: payload.usageMetadata?.candidatesTokenCount ?? 0,
+      totalTokens: payload.usageMetadata?.totalTokenCount ?? 0,
+    };
 
     if (!text) {
       throw new GeminiApiError("Gemini returned an empty response", "empty", response.status);
@@ -148,6 +160,17 @@ export class GeminiClient {
       ?.map((part) => part.text ?? "")
       .join("")
       .trim();
+    this.lastUsage = {
+      inputTokens:
+        this.lastUsage.inputTokens +
+        (payload.usageMetadata?.promptTokenCount ?? 0),
+      outputTokens:
+        this.lastUsage.outputTokens +
+        (payload.usageMetadata?.candidatesTokenCount ?? 0),
+      totalTokens:
+        this.lastUsage.totalTokens +
+        (payload.usageMetadata?.totalTokenCount ?? 0),
+    };
     if (!rewritten) {
       throw new GeminiApiError("Gemini returned an empty rewrite", "empty", response.status);
     }

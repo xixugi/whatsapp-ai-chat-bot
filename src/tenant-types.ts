@@ -22,6 +22,12 @@ export interface TenantSettings {
   messageRetentionDays: number;
   allowedJids: string[];
   geminiLastTestedAt: string | null;
+  safeModeEnabled: boolean;
+  timezone: string;
+  scheduleEnabled: boolean;
+  schedule: Array<{ day: number; start: string; end: string }>;
+  dailyAiRequestsLimit: number;
+  dailyAiTokensLimit: number;
 }
 
 export interface TenantConversation {
@@ -34,6 +40,8 @@ export interface TenantConversation {
   updatedAt: string;
   lastMessagePreview?: string | null;
   lastMessageAt?: string | null;
+  needsReview?: boolean;
+  reviewReason?: string | null;
 }
 
 export interface TenantActivity {
@@ -44,6 +52,25 @@ export interface TenantActivity {
 }
 
 export type AiOperationStatus = "success" | "failed";
+
+export interface KnowledgeDocument {
+  id: string;
+  title: string;
+  content: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TenantNotification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  readAt: string | null;
+  createdAt: string;
+}
 
 export interface WhatsAppRuntime {
   status: "disconnected" | "pairing" | "connecting" | "connected";

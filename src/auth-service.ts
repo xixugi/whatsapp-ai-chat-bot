@@ -122,7 +122,11 @@ export class AuthService {
     return result.user;
   }
 
-  async establishSession(response: Response, user: UserRecord) {
+  async establishSession(
+    response: Response,
+    user: UserRecord,
+    request?: Request,
+  ) {
     if (user.isSuspended) {
       throw new AuthError(403, "Akun dinonaktifkan oleh administrator");
     }
@@ -133,7 +137,13 @@ export class AuthService {
     const expiresAt = new Date(
       Date.now() + this.config.SESSION_DAYS * 24 * 60 * 60 * 1000,
     );
-    await this.repository.createSession(user.id, tokenHash(token), expiresAt);
+    await this.repository.createSession(
+      user.id,
+      tokenHash(token),
+      expiresAt,
+      request?.header("user-agent"),
+      request?.ip,
+    );
     response.cookie(SESSION_COOKIE, token, {
       httpOnly: true,
       sameSite: "lax",
@@ -147,7 +157,21 @@ export class AuthService {
   async authenticate(request: Request) {
     const token = request.cookies?.[SESSION_COOKIE] as string | undefined;
     if (!token) return null;
-    return this.repository.findSessionUser(tokenHash(token));
+    const hash = tokenHash(token);
+    const user = await this.repository.findSessionUser(hash);
+    if (user) {
+      await this.repository.touchSession(
+        hash,
+        request.header("user-agent"),
+        request.ip,
+      );
+    }
+    return user;
+  }
+
+  currentSessionHash(request: Request) {
+    const token = request.cookies?.[SESSION_COOKIE] as string | undefined;
+    return token ? tokenHash(token) : "";
   }
 
   async logout(request: Request, response: Response) {

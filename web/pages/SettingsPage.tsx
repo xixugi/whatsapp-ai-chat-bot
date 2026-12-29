@@ -6,8 +6,19 @@ import { WebhookLogPanel } from "../components/WebhookLogPanel.js";
 import { useI18n } from "../lib/i18n.js";
 import { AccountSettings } from "../components/AccountSettings.js";
 import { activityToLog } from "../lib/activity.js";
+import { KnowledgeBasePanel } from "../components/KnowledgeBasePanel.js";
+import { PlaygroundPanel } from "../components/PlaygroundPanel.js";
+import { AutomationPanel } from "../components/AutomationPanel.js";
 
-type SettingsTab = "account" | "ai" | "rules" | "privacy" | "activity";
+type SettingsTab =
+  | "account"
+  | "ai"
+  | "knowledge"
+  | "playground"
+  | "rules"
+  | "automation"
+  | "privacy"
+  | "activity";
 
 const personaTemplate = `Kamu adalah asisten WhatsApp milik [NAMA KAMU].
 
@@ -147,7 +158,10 @@ export function SettingsPage({
         {([
           ["account", t("settingsAccount"), "users"],
           ["ai", t("settingsAi"), "spark"],
+          ["knowledge", t("knowledge"), "chat"],
+          ["playground", t("playground"), "spark"],
           ["rules", t("settingsRules"), "settings"],
+          ["automation", t("automation"), "connection"],
           ["privacy", t("settingsPrivacy"), "check"],
           ["activity", t("workspaceActivity"), "activity"],
         ] as const).map(([id, label, icon]) => (
@@ -167,6 +181,12 @@ export function SettingsPage({
 
       {activeTab === "account" ? (
         <AccountSettings user={user} onUserUpdated={onUserUpdated} />
+      ) : activeTab === "knowledge" ? (
+        <KnowledgeBasePanel />
+      ) : activeTab === "playground" ? (
+        <PlaygroundPanel settings={settings} />
+      ) : activeTab === "automation" ? (
+        <AutomationPanel settings={settings} run={run} />
       ) : (
       <form className={`grid items-start gap-4 ${activeTab === "activity" ? "" : "xl:grid-cols-[minmax(0,1fr)_330px]"}`} onSubmit={save}>
         <div className="flex flex-col gap-4">

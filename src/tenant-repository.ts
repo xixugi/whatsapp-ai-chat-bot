@@ -2,6 +2,8 @@ import type { Pool } from "pg";
 import type {
   TenantActivity,
   TenantConversation,
+  TenantNotification,
+  KnowledgeDocument,
   TenantSettings,
   UserRecord,
   WhatsAppRuntime,
@@ -99,11 +101,19 @@ export class TenantRepository {
     return user;
   }
 
-  async createSession(userId: string, tokenHash: string, expiresAt: Date) {
+  async createSession(
+    userId: string,
+    tokenHash: string,
+    expiresAt: Date,
+    userAgent?: string,
+    ipAddress?: string,
+  ) {
     const result = await this.pool.query<{ id: string }>(
-      `INSERT INTO login_sessions(user_id, token_hash, expires_at)
-       VALUES ($1, $2, $3) RETURNING id`,
-      [userId, tokenHash, expiresAt],
+      `INSERT INTO login_sessions(
+        user_id, token_hash, expires_at, user_agent, ip_address
+       )
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [userId, tokenHash, expiresAt, userAgent ?? null, ipAddress ?? null],
     );
     return result.rows[0]?.id;
   }
@@ -400,7 +410,13 @@ export class TenantRepository {
         max_context_messages AS "maxContextMessages",
         message_retention_days AS "messageRetentionDays",
         allowed_jids AS "allowedJids",
-        gemini_last_tested_at::text AS "geminiLastTestedAt"
+        gemini_last_tested_at::text AS "geminiLastTestedAt",
+        safe_mode_enabled AS "safeModeEnabled",
+        timezone,
+        schedule_enabled AS "scheduleEnabled",
+        schedule,
+        daily_ai_requests_limit AS "dailyAiRequestsLimit",
+        daily_ai_tokens_limit AS "dailyAiTokensLimit"
        FROM tenant_settings WHERE user_id = $1`,
       [userId],
     );
@@ -422,6 +438,12 @@ export class TenantRepository {
       maxContextMessages?: number;
       messageRetentionDays?: number;
       allowedJids?: string[];
+      safeModeEnabled?: boolean;
+      timezone?: string;
+      scheduleEnabled?: boolean;
+      schedule?: Array<{ day: number; start: string; end: string }>;
+      dailyAiRequestsLimit?: number;
+      dailyAiTokensLimit?: number;
     },
   ) {
     return this.pool.query(
@@ -436,6 +458,12 @@ export class TenantRepository {
         max_context_messages = COALESCE($9, max_context_messages),
         message_retention_days = COALESCE($10, message_retention_days),
         allowed_jids = COALESCE($11, allowed_jids),
+        safe_mode_enabled = COALESCE($12, safe_mode_enabled),
+        timezone = COALESCE($13, timezone),
+        schedule_enabled = COALESCE($14, schedule_enabled),
+        schedule = COALESCE($15::jsonb, schedule),
+        daily_ai_requests_limit = COALESCE($16, daily_ai_requests_limit),
+        daily_ai_tokens_limit = COALESCE($17, daily_ai_tokens_limit),
         gemini_last_tested_at = CASE
           WHEN $2 IS NOT NULL OR ($3 IS NOT NULL AND $3 IS DISTINCT FROM gemini_model)
           THEN NULL ELSE gemini_last_tested_at END,
@@ -453,6 +481,12 @@ export class TenantRepository {
         values.maxContextMessages,
         values.messageRetentionDays,
         values.allowedJids,
+        values.safeModeEnabled,
+        values.timezone,
+        values.scheduleEnabled,
+        values.schedule ? JSON.stringify(values.schedule) : null,
+        values.dailyAiRequestsLimit,
+        values.dailyAiTokensLimit,
       ],
     );
   }
@@ -492,6 +526,15 @@ export class TenantRepository {
     );
     await this.pool.query(
       `DELETE FROM ai_operations WHERE created_at < now() - interval '365 days'`,
+    );
+    await this.pool.query(
+      `DELETE FROM audit_events WHERE created_at < now() - interval '365 days'`,
+    );
+    await this.pool.query(
+      `DELETE FROM notifications WHERE created_at < now() - interval '90 days'`,
+    );
+    await this.pool.query(
+      `DELETE FROM rate_limit_events WHERE created_at < now() - interval '30 days'`,
     );
     return messages.rowCount ?? 0;
   }
@@ -624,13 +667,16 @@ export class TenantRepository {
       latencyMs: number;
       retryCount?: number;
       errorCode?: string;
+      inputTokens?: number;
+      outputTokens?: number;
     },
   ) {
     await this.pool.query(
       `INSERT INTO ai_operations(
-        user_id, conversation_id, status, model, latency_ms, retry_count, error_code
+        user_id, conversation_id, status, model, latency_ms, retry_count,
+        error_code, input_tokens, output_tokens
        )
-       SELECT $1, c.id, $3, $4, $5, $6, $7
+       SELECT $1, c.id, $3, $4, $5, $6, $7, $8, $9
        FROM conversations c
        WHERE c.user_id=$1 AND c.jid=$2`,
       [
@@ -641,12 +687,238 @@ export class TenantRepository {
         values.latencyMs,
         values.retryCount ?? 0,
         values.errorCode ?? null,
+        values.inputTokens ?? 0,
+        values.outputTokens ?? 0,
       ],
     );
   }
 
+  async getKnowledgeContext(userId: string) {
+    const result = await this.pool.query<{ title: string; content: string }>(
+      `SELECT title, content
+       FROM knowledge_documents
+       WHERE user_id=$1 AND enabled
+       ORDER BY updated_at DESC LIMIT 20`,
+      [userId],
+    );
+    return result.rows
+      .map((item) => `[${item.title}]\n${item.content}`)
+      .join("\n\n")
+      .slice(0, 20_000);
+  }
+
+  async listKnowledgeDocuments(userId: string) {
+    const result = await this.pool.query<KnowledgeDocument>(
+      `SELECT id, title, content, enabled,
+        created_at::text AS "createdAt", updated_at::text AS "updatedAt"
+       FROM knowledge_documents
+       WHERE user_id=$1 ORDER BY updated_at DESC`,
+      [userId],
+    );
+    return result.rows;
+  }
+
+  async upsertKnowledgeDocument(
+    userId: string,
+    values: {
+      id?: string;
+      title: string;
+      content: string;
+      enabled: boolean;
+    },
+  ) {
+    const result = await this.pool.query<KnowledgeDocument>(
+      `INSERT INTO knowledge_documents(id, user_id, title, content, enabled)
+       VALUES (COALESCE($1, gen_random_uuid()), $2, $3, $4, $5)
+       ON CONFLICT (id) DO UPDATE SET
+         title=EXCLUDED.title,
+         content=EXCLUDED.content,
+         enabled=EXCLUDED.enabled,
+         updated_at=now()
+       WHERE knowledge_documents.user_id=EXCLUDED.user_id
+       RETURNING id, title, content, enabled,
+         created_at::text AS "createdAt", updated_at::text AS "updatedAt"`,
+      [values.id ?? null, userId, values.title, values.content, values.enabled],
+    );
+    if (!result.rows[0]) throw new Error("Knowledge document not found");
+    return result.rows[0];
+  }
+
+  async deleteKnowledgeDocument(userId: string, id: string) {
+    return this.pool.query(
+      "DELETE FROM knowledge_documents WHERE user_id=$1 AND id=$2",
+      [userId, id],
+    );
+  }
+
+  async createNotification(
+    userId: string,
+    values: {
+      type: string;
+      title: string;
+      body: string;
+      data?: Record<string, unknown>;
+    },
+  ) {
+    const result = await this.pool.query<TenantNotification>(
+      `INSERT INTO notifications(user_id, type, title, body, data)
+       VALUES ($1,$2,$3,$4,$5::jsonb)
+       RETURNING id, type, title, body, data, read_at::text AS "readAt",
+         created_at::text AS "createdAt"`,
+      [
+        userId,
+        values.type,
+        values.title,
+        values.body,
+        JSON.stringify(values.data ?? {}),
+      ],
+    );
+    return result.rows[0];
+  }
+
+  async listNotifications(userId: string) {
+    const result = await this.pool.query<TenantNotification>(
+      `SELECT id, type, title, body, data,
+        read_at::text AS "readAt", created_at::text AS "createdAt"
+       FROM notifications WHERE user_id=$1
+       ORDER BY created_at DESC LIMIT 100`,
+      [userId],
+    );
+    return result.rows;
+  }
+
+  markNotificationRead(userId: string, id: string) {
+    return this.pool.query(
+      "UPDATE notifications SET read_at=COALESCE(read_at, now()) WHERE user_id=$1 AND id=$2",
+      [userId, id],
+    );
+  }
+
+  markReviewRequired(userId: string, jid: string, reason: string) {
+    return this.pool.query(
+      `UPDATE conversations
+       SET needs_review=true, review_reason=$3, mode='human',
+         manual_override=true, updated_at=now()
+       WHERE user_id=$1 AND jid=$2`,
+      [userId, jid, reason],
+    );
+  }
+
+  clearReview(userId: string, jid: string) {
+    return this.pool.query(
+      `UPDATE conversations
+       SET needs_review=false, review_reason=NULL, updated_at=now()
+       WHERE user_id=$1 AND jid=$2`,
+      [userId, jid],
+    );
+  }
+
+  async listConversationMessages(userId: string, jid: string, limit = 100) {
+    const result = await this.pool.query(
+      `SELECT m.id, m.role, m.body, m.created_at::text AS "createdAt"
+       FROM messages m
+       JOIN conversations c ON c.id=m.conversation_id
+       WHERE c.user_id=$1 AND c.jid=$2
+       ORDER BY m.created_at DESC LIMIT $3`,
+      [userId, jid, limit],
+    );
+    return result.rows.reverse();
+  }
+
+  async listSessions(userId: string, currentTokenHash: string) {
+    const result = await this.pool.query(
+      `SELECT id, user_agent AS "userAgent", ip_address AS "ipAddress",
+        created_at::text AS "createdAt", last_seen_at::text AS "lastSeenAt",
+        expires_at::text AS "expiresAt",
+        token_hash=$2 AS "current"
+       FROM login_sessions
+       WHERE user_id=$1 AND expires_at>now()
+       ORDER BY last_seen_at DESC`,
+      [userId, currentTokenHash],
+    );
+    return result.rows;
+  }
+
+  revokeSession(userId: string, sessionId: string) {
+    return this.pool.query(
+      "DELETE FROM login_sessions WHERE user_id=$1 AND id=$2",
+      [userId, sessionId],
+    );
+  }
+
+  touchSession(tokenHash: string, userAgent?: string, ip?: string) {
+    return this.pool.query(
+      `UPDATE login_sessions
+       SET last_seen_at=now(),
+         user_agent=COALESCE(NULLIF($2,''), user_agent),
+         ip_address=COALESCE(NULLIF($3,''), ip_address)
+       WHERE token_hash=$1`,
+      [tokenHash, userAgent ?? "", ip ?? ""],
+    );
+  }
+
+  async getAiUsage(userId: string) {
+    const result = await this.pool.query(
+      `SELECT
+        COUNT(*)::int AS requests,
+        COALESCE(sum(input_tokens + output_tokens), 0)::int AS tokens
+       FROM ai_operations
+        WHERE user_id=$1
+          AND created_at >= (
+            date_trunc('day', now() AT TIME ZONE (
+              SELECT timezone FROM tenant_settings WHERE user_id=$1
+            )) AT TIME ZONE (
+              SELECT timezone FROM tenant_settings WHERE user_id=$1
+            )
+          )
+         AND status='success'`,
+      [userId],
+    );
+    return result.rows[0] ?? { requests: 0, tokens: 0 };
+  }
+
+  async canUseAi(userId: string, jid: string) {
+    const result = await this.pool.query<{ allowed: boolean }>(
+      `SELECT
+        (s.global_ai_enabled
+          AND c.mode='ai'
+          AND NOT c.manual_override
+          AND NOT c.needs_review
+          AND (NOT s.schedule_enabled OR is_takeover_scheduled(s.schedule, s.timezone, now()))
+          AND (SELECT COUNT(*) FROM ai_operations a
+               WHERE a.user_id=s.user_id
+                 AND a.created_at >= (
+                   date_trunc('day', now() AT TIME ZONE s.timezone)
+                   AT TIME ZONE s.timezone
+                 )) < s.daily_ai_requests_limit
+          AND (SELECT COALESCE(sum(a.input_tokens + a.output_tokens), 0)
+               FROM ai_operations a
+               WHERE a.user_id=s.user_id
+                 AND a.created_at >= (
+                   date_trunc('day', now() AT TIME ZONE s.timezone)
+                   AT TIME ZONE s.timezone
+                 )) < s.daily_ai_tokens_limit
+        ) AS allowed
+       FROM tenant_settings s
+       JOIN conversations c ON c.user_id=s.user_id AND c.jid=$2
+       WHERE s.user_id=$1`,
+      [userId, jid],
+    );
+    return result.rows[0]?.allowed ?? false;
+  }
+
   async exportTenantData(userId: string) {
-    const [user, settings, runtime, conversations, messages, activity] =
+    const [
+      user,
+      settings,
+      runtime,
+      conversations,
+      messages,
+      activity,
+      knowledge,
+      notifications,
+      sessions,
+    ] =
       await Promise.all([
         this.findUserById(userId),
         this.getSettings(userId),
@@ -668,6 +940,15 @@ export class TenantRepository {
           [userId],
         ),
         this.listTenantActivity(userId, 1_000),
+        this.listKnowledgeDocuments(userId),
+        this.listNotifications(userId),
+        this.pool.query(
+          `SELECT id, user_agent AS "userAgent", ip_address AS "ipAddress",
+            created_at::text AS "createdAt", last_seen_at::text AS "lastSeenAt",
+            expires_at::text AS "expiresAt"
+           FROM login_sessions WHERE user_id=$1 AND expires_at>now()`,
+          [userId],
+        ),
       ]);
     if (!user) throw new Error("User not found");
     return {
@@ -686,6 +967,9 @@ export class TenantRepository {
       conversations: conversations.rows,
       messages: messages.rows,
       activity,
+      knowledge,
+      notifications,
+      sessions: sessions.rows,
     };
   }
 
@@ -695,7 +979,9 @@ export class TenantRepository {
         `SELECT id, jid, display_name AS "displayName", mode,
           manual_override AS "manualOverride",
           takeover_until::text AS "takeoverUntil",
-          updated_at::text AS "updatedAt"
+          updated_at::text AS "updatedAt",
+          needs_review AS "needsReview",
+          review_reason AS "reviewReason"
          FROM conversations WHERE user_id=$1
          ORDER BY updated_at DESC LIMIT 100`,
         [userId],
@@ -748,6 +1034,8 @@ export class TenantRepository {
           c.manual_override AS "manualOverride",
           c.takeover_until::text AS "takeoverUntil",
           c.updated_at::text AS "updatedAt",
+          c.needs_review AS "needsReview",
+          c.review_reason AS "reviewReason",
           left(latest.body, 140) AS "lastMessagePreview",
           latest.created_at::text AS "lastMessageAt"
          FROM conversations c
@@ -788,20 +1076,18 @@ export class TenantRepository {
     return result.rows;
   }
 
-  async canAiReply(userId: string, jid: string) {
-    const result = await this.pool.query<{ allowed: boolean }>(
-      `SELECT (
-        s.global_ai_enabled
-        AND c.mode = 'ai'
-        AND NOT c.manual_override
-        AND (c.takeover_until IS NULL OR c.takeover_until > now())
-      ) AS allowed
-      FROM tenant_settings s
-      JOIN conversations c ON c.user_id=s.user_id AND c.jid=$2
-      WHERE s.user_id=$1`,
-      [userId, jid],
+  async recordRateLimitEvent(
+    userId: string | null,
+    scope: string,
+  ) {
+    await this.pool.query(
+    "INSERT INTO rate_limit_events(user_id, scope) VALUES ($1,$2)",
+    [userId, scope],
     );
-    return result.rows[0]?.allowed ?? false;
+  }
+
+  async canAiReply(userId: string, jid: string) {
+    return this.canUseAi(userId, jid);
   }
 
   async getMessages(userId: string, jid: string, limit: number) {

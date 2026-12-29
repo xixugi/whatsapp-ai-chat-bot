@@ -1,11 +1,11 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { api, post, put } from "../api.js";
 import { Avatar } from "./Avatar.js";
 import { Icon } from "./Icon.js";
 import { SectionTitle } from "./SectionTitle.js";
 import { avatarPresets, presetAvatarUrl } from "../lib/avatars.js";
 import { useI18n } from "../lib/i18n.js";
-import type { User } from "../types.js";
+import type { LoginSession, User } from "../types.js";
 import { messageOf } from "../lib/format.js";
 
 export function AccountSettings({
@@ -28,6 +28,13 @@ export function AccountSettings({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [sessions, setSessions] = useState<LoginSession[]>([]);
+
+  useEffect(() => {
+    void api<{ items: LoginSession[] }>("/api/account/sessions")
+      .then((result) => setSessions(result.items))
+      .catch((caught) => setError(messageOf(caught)));
+  }, []);
 
   async function saveProfile(event: FormEvent) {
     event.preventDefault();
@@ -325,6 +332,32 @@ export function AccountSettings({
           <button className="btn btn-error btn-soft btn-sm" disabled={busy || user.isSuperAdmin} onClick={() => void deleteAccount()} type="button">
             {t("deleteAccount")}
           </button>
+        </div>
+      </div>
+
+      <div className="mt-8 border-t border-base-300 pt-7">
+        <SectionTitle eyebrow={t("security")} title={t("loginSessions")} />
+        <div className="mt-4 flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
+          {sessions.map((session) => (
+            <div className="flex flex-wrap items-center gap-3 p-3" key={session.id}>
+              <Icon name="connection" className="size-4 shrink-0 text-accent" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-semibold">{session.userAgent || t("unknownDevice")}</div>
+                <div className="mt-1 text-[9px] text-base-content/40">
+                  {session.ipAddress ?? t("unknownIp")} · {new Date(session.lastSeenAt).toLocaleString()}
+                </div>
+              </div>
+              {session.current ? (
+                <span className="badge badge-success badge-soft badge-sm">{t("currentSession")}</span>
+              ) : (
+                <button className="btn btn-ghost btn-xs text-error" onClick={async () => {
+                  await api(`/api/account/sessions/${session.id}`, { method: "DELETE" });
+                  setSessions((items) => items.filter((item) => item.id !== session.id));
+                }} type="button">{t("revoke")}</button>
+              )}
+            </div>
+          ))}
+          {sessions.length === 0 && <p className="p-6 text-center text-xs text-base-content/40">{t("noSessions")}</p>}
         </div>
       </div>
     </article>

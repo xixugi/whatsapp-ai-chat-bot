@@ -149,7 +149,7 @@ export class SaasServer {
           .parse(request.body);
         const user = await this.auth.login(input.email, input.password);
         await this.repository.audit(user.id, "user_login", {}, request.ip);
-        response.json({ user: await this.auth.establishSession(response, user) });
+        response.json({ user: await this.auth.establishSession(response, user, request) });
       } catch (error) {
         next(error);
       }
@@ -170,7 +170,7 @@ export class SaasServer {
           .parse(request.body);
         const user = await this.auth.verifyEmail(input.email, input.code);
         await this.repository.audit(user.id, "email_verified", {}, request.ip);
-        response.json({ user: await this.auth.establishSession(response, user) });
+        response.json({ user: await this.auth.establishSession(response, user, request) });
       } catch (error) {
         next(error);
       }
@@ -262,7 +262,7 @@ export class SaasServer {
           request,
           response,
         );
-        await this.auth.establishSession(response, user);
+        await this.auth.establishSession(response, user, request);
         await this.repository.audit(user.id, "google_login", {}, request.ip);
         response.redirect(`${this.config.APP_URL}/dashboard`);
       } catch {
@@ -310,6 +310,10 @@ export class SaasServer {
     app.use(
       ["/api/admin/users", "/api/conversations"],
       this.limit(120, 60 * 1000, "dashboard"),
+    );
+    app.use(
+      ["/api/playground", "/api/knowledge"],
+      this.limit(60, 15 * 60 * 1000, "ai-tools"),
     );
 
     app.get("/api/auth/me", (request, response) => {
@@ -434,6 +438,32 @@ export class SaasServer {
               .array(z.string().max(120))
               .max(200)
               .optional(),
+            safeModeEnabled: z.boolean().optional(),
+            timezone: z
+              .string()
+              .trim()
+              .min(1)
+              .max(80)
+              .refine(validTimezone, "Timezone tidak valid")
+              .optional(),
+            scheduleEnabled: z.boolean().optional(),
+            schedule: z
+              .array(
+                z.object({
+                  day: z.number().int().min(0).max(6),
+                  start: z.string().regex(/^\d{2}:\d{2}$/),
+                  end: z.string().regex(/^\d{2}:\d{2}$/),
+                }),
+              )
+              .max(21)
+              .optional(),
+            dailyAiRequestsLimit: z.number().int().min(1).max(100_000).optional(),
+            dailyAiTokensLimit: z
+              .number()
+              .int()
+              .min(1_000)
+              .max(100_000_000)
+              .optional(),
           })
           .strict()
           .parse(request.body);
@@ -449,6 +479,12 @@ export class SaasServer {
           maxContextMessages: input.maxContextMessages,
           messageRetentionDays: input.messageRetentionDays,
           allowedJids: input.allowedJids,
+          safeModeEnabled: input.safeModeEnabled,
+          timezone: input.timezone,
+          scheduleEnabled: input.scheduleEnabled,
+          schedule: input.schedule,
+          dailyAiRequestsLimit: input.dailyAiRequestsLimit,
+          dailyAiTokensLimit: input.dailyAiTokensLimit,
         });
         await this.repository.audit(
           user.id,
@@ -518,6 +554,181 @@ export class SaasServer {
           response.status(422).json({ error: message, code: error.code });
           return;
         }
+        next(error);
+      }
+    });
+
+    app.get("/api/knowledge", async (request, response, next) => {
+      try {
+        response.json({
+          items: await this.repository.listKnowledgeDocuments(userOf(request).id),
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.put("/api/knowledge", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const input = z
+          .object({
+            id: z.string().uuid().optional(),
+            title: z.string().trim().min(1).max(120),
+            content: z.string().trim().min(1).max(20_000),
+            enabled: z.boolean().default(true),
+          })
+          .strict()
+          .parse(request.body);
+        const item = await this.repository.upsertKnowledgeDocument(user.id, input);
+        await this.repository.audit(user.id, "knowledge_document_saved", {
+          documentId: item.id,
+          enabled: item.enabled,
+        }, request.ip);
+        this.notify(user.id);
+        response.json({ item });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.delete("/api/knowledge/:id", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const id = z.string().uuid().parse(request.params.id);
+        await this.repository.deleteKnowledgeDocument(user.id, id);
+        await this.repository.audit(user.id, "knowledge_document_deleted", {
+          documentId: id,
+        }, request.ip);
+        this.notify(user.id);
+        response.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/playground", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const input = z
+          .object({
+            message: z.string().trim().min(1).max(4_000),
+            geminiApiKey: z.string().max(2048).optional(),
+            geminiModel: z.string().trim().min(1).max(200),
+            systemPrompt: z.string().max(8_000),
+          })
+          .strict()
+          .parse(request.body);
+        const settings = await this.repository.getSettings(user.id);
+        const key =
+          input.geminiApiKey?.trim() ||
+          (settings.geminiApiKeyEncrypted
+            ? this.encryption.decrypt(settings.geminiApiKeyEncrypted)
+            : "");
+        if (!key) throw new AuthError(422, "Gemini API key belum dikonfigurasi");
+        const knowledge = await this.repository.getKnowledgeContext(user.id);
+        const client = new GeminiClient({
+          GEMINI_API_KEY: key,
+          GEMINI_MODEL: input.geminiModel,
+          AI_SYSTEM_PROMPT: `${input.systemPrompt}\n\nKNOWLEDGE BASE:\n${knowledge}`,
+        });
+        const startedAt = Date.now();
+        const reply = await client.reply("playground@s.whatsapp.net", [
+          { role: "contact", text: input.message, timestamp: Date.now() },
+        ]);
+        response.json({
+          reply,
+          latencyMs: Date.now() - startedAt,
+          usage: client.lastUsage,
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/conversations/:jid/messages", async (request, response, next) => {
+      try {
+        const jid = request.params.jid;
+        if (!validJid(jid)) throw new AuthError(400, "JID WhatsApp tidak valid");
+        response.json({
+          items: await this.repository.listConversationMessages(
+            userOf(request).id,
+            jid,
+          ),
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/conversations/:jid/messages", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const jid = request.params.jid;
+        if (!validJid(jid)) throw new AuthError(400, "JID WhatsApp tidak valid");
+        const { text } = z
+          .object({ text: z.string().trim().min(1).max(4_000) })
+          .parse(request.body);
+        await this.workerManager.sendManualMessage(user.id, jid, text);
+        await this.repository.clearReview(user.id, jid);
+        await this.repository.audit(user.id, "manual_message_sent", { jid }, request.ip);
+        this.notify(user.id);
+        response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/notifications", async (request, response, next) => {
+      try {
+        response.json({
+          items: await this.repository.listNotifications(userOf(request).id),
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/notifications/:id/read", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        await this.repository.markNotificationRead(
+          user.id,
+          z.string().uuid().parse(request.params.id),
+        );
+        this.notify(user.id);
+        response.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/account/sessions", async (request, response, next) => {
+      try {
+        const user = userOf(request);
+        response.json({
+          items: await this.repository.listSessions(
+            user.id,
+            this.auth.currentSessionHash(request),
+          ),
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.delete("/api/account/sessions/:id", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const id = z.string().uuid().parse(request.params.id);
+        await this.repository.revokeSession(userOf(request).id, id);
+        response.status(204).end();
+      } catch (error) {
         next(error);
       }
     });
@@ -898,6 +1109,13 @@ export class SaasServer {
           response.status(error.status).json({ error: error.message });
           return;
         }
+        if (error instanceof GeminiApiError) {
+          response.status(422).json({
+            error: error.message,
+            code: error.code,
+          });
+          return;
+        }
         if (isUniqueViolation(error)) {
           const constraint = (
             typeof error === "object" &&
@@ -961,12 +1179,15 @@ export class SaasServer {
   }
 
   private async snapshot(userId: string) {
-    const [settings, runtime, conversations, activity] = await Promise.all([
+    const [settings, runtime, conversations, activity, notifications, usage] =
+      await Promise.all([
       this.repository.getSettings(userId),
       this.repository.getWhatsAppRuntime(userId),
       this.repository.listConversations(userId),
       this.repository.listTenantActivity(userId),
-    ]);
+      this.repository.listNotifications(userId),
+      this.repository.getAiUsage(userId),
+      ]);
     return {
       settings: {
         geminiKeyConfigured: Boolean(settings.geminiApiKeyEncrypted),
@@ -980,10 +1201,18 @@ export class SaasServer {
         messageRetentionDays: settings.messageRetentionDays,
         allowedJids: settings.allowedJids,
         geminiLastTestedAt: settings.geminiLastTestedAt,
+        safeModeEnabled: settings.safeModeEnabled,
+        timezone: settings.timezone,
+        scheduleEnabled: settings.scheduleEnabled,
+        schedule: settings.schedule,
+        dailyAiRequestsLimit: settings.dailyAiRequestsLimit,
+        dailyAiTokensLimit: settings.dailyAiTokensLimit,
       },
       runtime,
       conversations,
       activity,
+      notifications,
+      usage,
     };
   }
 
@@ -1040,6 +1269,10 @@ export class SaasServer {
         return;
       }
       response.setHeader("retry-after", String(result.retryAfter));
+      void this.repository.recordRateLimitEvent(
+        (request as AuthenticatedRequest).user?.id ?? null,
+        scope,
+      ).catch(() => undefined);
       response.status(429).json({
         error: "Terlalu banyak permintaan. Coba lagi nanti.",
       });
@@ -1094,4 +1327,13 @@ function isUniqueViolation(error: unknown) {
     "code" in error &&
     error.code === "23505"
   );
+}
+
+function validTimezone(value: string) {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
 }

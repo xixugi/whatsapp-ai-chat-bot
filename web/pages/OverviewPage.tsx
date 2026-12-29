@@ -116,6 +116,18 @@ export function OverviewPage({
             </span>
           </div>
         </article>
+        <article className="card card-border min-h-28 bg-base-100 shadow-xs md:col-span-3">
+          <div className="card-body flex flex-row items-center gap-5 p-5">
+            <span className="grid size-10 shrink-0 place-items-center rounded-box bg-accent/10 text-accent"><Icon name="activity" /></span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between text-[10px] text-base-content/45">
+                <span>{t("dailyAiUsage")}</span>
+                <span className="font-mono">{snapshot.usage.requests}/{snapshot.settings.dailyAiRequestsLimit} requests · {snapshot.usage.tokens}/{snapshot.settings.dailyAiTokensLimit} tokens</span>
+              </div>
+              <progress className="progress progress-accent mt-3 w-full" value={Math.max(snapshot.usage.requests / snapshot.settings.dailyAiRequestsLimit, snapshot.usage.tokens / snapshot.settings.dailyAiTokensLimit)} max={1} />
+            </div>
+          </div>
+        </article>
       </div>
 
       <div className="grid items-stretch gap-3 xl:grid-cols-[1.45fr_.8fr]">
