@@ -53,6 +53,8 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
   const [filter, setFilter] = useState<"all" | "active" | "suspended">("all");
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
+  const [auditPage, setAuditPage] = useState(1);
+  const auditPageSize = 8;
 
   const load = useCallback(async () => {
     try {
@@ -68,6 +70,14 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
     const timer = window.setInterval(() => void load(), 30_000);
     return () => window.clearInterval(timer);
   }, [load]);
+
+  useEffect(() => {
+    const pageTotal = Math.max(
+      1,
+      Math.ceil((data?.activity.length ?? 0) / auditPageSize),
+    );
+    setAuditPage((current) => Math.min(current, pageTotal));
+  }, [data?.activity.length]);
 
   async function runAction(user: AdminUser, action: UserAction) {
     if (
@@ -143,6 +153,14 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
   const errorRate = overview.requestCount
     ? ((overview.errorCount / overview.requestCount) * 100).toFixed(2)
     : "0.00";
+  const auditPageTotal = Math.max(
+    1,
+    Math.ceil(data.activity.length / auditPageSize),
+  );
+  const visibleAudit = data.activity.slice(
+    (auditPage - 1) * auditPageSize,
+    auditPage * auditPageSize,
+  );
 
   return (
     <section className="flex flex-col gap-6">
@@ -345,20 +363,47 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
               <h3 className="mt-1 font-semibold">{t("recentAudit")}</h3>
             </div>
           </div>
-          <div className="max-h-96 overflow-auto rounded-box border border-base-300">
-            {data.activity.map((item) => (
-              <div className="flex flex-wrap items-start gap-3 border-b border-base-300 p-3 last:border-0" key={item.id}>
-                <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-accent" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold">{humanAction(item.action)}</div>
-                  <div className="mt-1 text-[9px] text-base-content/40">
-                    {item.displayName ?? item.email ?? "Sistem"}
+          <div className="rounded-box border border-base-300">
+            <div className="divide-y divide-base-300">
+              {visibleAudit.map((item) => (
+                <div className="flex items-start gap-3 p-3" key={item.id}>
+                  <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-accent" />
+                  <div className="min-w-0 flex-1">
+                    <div className="break-words text-xs font-semibold">{humanAction(item.action)}</div>
+                    <div className="mt-1 text-[9px] text-base-content/40">
+                      {item.displayName ?? item.email ?? "Sistem"}
+                    </div>
+                    <time className="mt-1 block font-mono text-[9px] text-base-content/35">{formatTime(item.createdAt)}</time>
                   </div>
                 </div>
-                <time className="font-mono text-[9px] text-base-content/35">{formatTime(item.createdAt)}</time>
+              ))}
+              {data.activity.length === 0 && <p className="p-8 text-center text-xs text-base-content/35">Belum ada aktivitas audit.</p>}
+            </div>
+            {data.activity.length > auditPageSize && (
+              <div className="flex items-center justify-between border-t border-base-300 px-3 py-2">
+                <span className="font-mono text-[9px] text-base-content/35">
+                  {auditPage} / {auditPageTotal}
+                </span>
+                <div className="join">
+                  <button
+                    className="btn btn-ghost btn-xs join-item"
+                    disabled={auditPage <= 1}
+                    onClick={() => setAuditPage((current) => current - 1)}
+                    type="button"
+                  >
+                    {t("previous")}
+                  </button>
+                  <button
+                    className="btn btn-ghost btn-xs join-item"
+                    disabled={auditPage >= auditPageTotal}
+                    onClick={() => setAuditPage((current) => current + 1)}
+                    type="button"
+                  >
+                    {t("next")}
+                  </button>
+                </div>
               </div>
-            ))}
-            {data.activity.length === 0 && <p className="p-8 text-center text-xs text-base-content/35">Belum ada aktivitas audit.</p>}
+            )}
           </div>
         </div>
       </article>
