@@ -61,6 +61,53 @@ export class AuthService {
     await this.sendVerificationCode(user);
   }
 
+  async requestPasswordReset(email: string) {
+    const user = await this.repository.findUserByEmail(email);
+    if (!user || !user.emailVerified || user.isSuspended || !user.passwordHash) {
+      return;
+    }
+    const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+    const result = await this.repository.createPasswordReset(
+      user.id,
+      verificationHash(`${email}:password-reset`, code),
+      new Date(Date.now() + this.config.EMAIL_OTP_MINUTES * 60 * 1000),
+    );
+    if (result.throttled) {
+      throw new AuthError(
+        429,
+        `Tunggu ${result.retryAfter} detik sebelum meminta kode baru.`,
+      );
+    }
+    try {
+      await this.emailService.sendPasswordResetCode(
+        user.email,
+        user.displayName,
+        code,
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("RESEND_API_KEY")) {
+        throw new AuthError(503, "Pengiriman email belum dikonfigurasi");
+      }
+      throw new AuthError(502, "Gagal mengirim kode reset. Coba lagi.");
+    }
+  }
+
+  async resetPassword(email: string, code: string, password: string) {
+    assertStrongPassword(password);
+    const result = await this.repository.resetPassword(
+      email,
+      verificationHash(`${email}:password-reset`, code),
+      await hash(password, { memoryCost: 2 ** 16 }),
+    );
+    if (result.status === "expired") {
+      throw new AuthError(400, "Kode reset kedaluwarsa. Minta kode baru.");
+    }
+    if (result.status !== "reset") {
+      throw new AuthError(400, "Kode reset tidak valid.");
+    }
+    return result.userId;
+  }
+
   async verifyEmail(email: string, code: string) {
     const result = await this.repository.verifyEmailCode(
       email,

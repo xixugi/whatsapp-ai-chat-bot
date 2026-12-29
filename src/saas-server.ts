@@ -170,6 +170,53 @@ export class SaasServer {
       }
     });
 
+    app.use(
+      ["/api/auth/forgot-password", "/api/auth/reset-password"],
+      this.throttleLogin,
+    );
+    app.post("/api/auth/forgot-password", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const { email } = z
+          .object({ email: z.string().trim().toLowerCase().email().max(254) })
+          .parse(request.body);
+        await this.auth.requestPasswordReset(email);
+        response.status(202).json({
+          sent: true,
+          message: "Jika email terdaftar, kode reset telah dikirim.",
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/auth/reset-password", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const input = z
+          .object({
+            email: z.string().trim().toLowerCase().email().max(254),
+            code: z.string().regex(/^\d{6}$/),
+            password: z.string().min(12).max(256),
+          })
+          .parse(request.body);
+        const userId = await this.auth.resetPassword(
+          input.email,
+          input.code,
+          input.password,
+        );
+        await this.repository.audit(
+          userId,
+          "password_reset",
+          { sessionsRevoked: true },
+          request.ip,
+        );
+        response.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    });
+
     app.post("/api/auth/logout", async (request, response, next) => {
       try {
         this.assertBrowserOrigin(request);
@@ -212,6 +259,8 @@ export class SaasServer {
         request.path.startsWith("/auth/login") ||
         request.path.startsWith("/auth/verify-email") ||
         request.path.startsWith("/auth/resend-verification") ||
+        request.path.startsWith("/auth/forgot-password") ||
+        request.path.startsWith("/auth/reset-password") ||
         request.path.startsWith("/auth/google") ||
         request.path.startsWith("/auth/logout")
       ) {

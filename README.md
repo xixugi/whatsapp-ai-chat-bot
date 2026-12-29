@@ -288,6 +288,8 @@ Tidak ada `GEMINI_API_KEY` global. Setiap user memasukkan API key Gemini di dash
 - Password harus memuat huruf besar, huruf kecil, angka, dan simbol.
 - Registrasi email mengirim kode 6 digit dan baru membuat session setelah OTP valid.
 - Password disimpan sebagai hash Argon2.
+- Lupa password mengirim OTP 6 digit dan mencabut seluruh sesi setelah password
+  berhasil diubah.
 - Email dinormalisasi ke lowercase.
 - Session random 256-bit di cookie; hash token disimpan di database.
 

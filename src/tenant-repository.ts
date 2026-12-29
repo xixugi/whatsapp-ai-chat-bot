@@ -201,6 +201,88 @@ export class TenantRepository {
     );
   }
 
+  async createPasswordReset(userId: string, codeHash: string, expiresAt: Date) {
+    const existing = await this.pool.query<{ sentAt: string }>(
+      `SELECT sent_at::text AS "sentAt" FROM password_resets WHERE user_id=$1`,
+      [userId],
+    );
+    const sentAt = existing.rows[0]?.sentAt;
+    if (sentAt && Date.now() - new Date(sentAt).getTime() < 60_000) {
+      return {
+        throttled: true,
+        retryAfter: Math.ceil(
+          (60_000 - (Date.now() - new Date(sentAt).getTime())) / 1000,
+        ),
+      };
+    }
+    await this.pool.query(
+      `INSERT INTO password_resets(user_id, code_hash, expires_at, attempts, sent_at)
+       VALUES ($1, $2, $3, 0, now())
+       ON CONFLICT (user_id) DO UPDATE SET
+         code_hash=EXCLUDED.code_hash,
+         expires_at=EXCLUDED.expires_at,
+         attempts=0,
+         sent_at=now()`,
+      [userId, codeHash, expiresAt],
+    );
+    return { throttled: false, retryAfter: 0 };
+  }
+
+  async resetPassword(email: string, codeHash: string, passwordHash: string) {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query<{
+        userId: string;
+        expectedHash: string;
+        expiresAt: Date;
+        attempts: number;
+      }>(
+        `SELECT u.id AS "userId", r.code_hash AS "expectedHash",
+          r.expires_at AS "expiresAt", r.attempts
+         FROM users u
+         JOIN password_resets r ON r.user_id=u.id
+         WHERE lower(u.email)=lower($1)
+           AND u.email_verified=true
+           AND u.is_suspended=false
+           AND u.password_hash IS NOT NULL
+         FOR UPDATE`,
+        [email],
+      );
+      const record = result.rows[0];
+      if (!record) {
+        await client.query("ROLLBACK");
+        return { status: "invalid" as const };
+      }
+      if (record.attempts >= 5 || record.expiresAt.getTime() < Date.now()) {
+        await client.query("DELETE FROM password_resets WHERE user_id=$1", [record.userId]);
+        await client.query("COMMIT");
+        return { status: "expired" as const };
+      }
+      if (record.expectedHash !== codeHash) {
+        await client.query(
+          "UPDATE password_resets SET attempts=attempts+1 WHERE user_id=$1",
+          [record.userId],
+        );
+        await client.query("COMMIT");
+        return { status: "invalid" as const };
+      }
+      await client.query(
+        "UPDATE users SET password_hash=$2, updated_at=now() WHERE id=$1",
+        [record.userId, passwordHash],
+      );
+      await client.query("DELETE FROM password_resets WHERE user_id=$1", [record.userId]);
+      await client.query("DELETE FROM login_sessions WHERE user_id=$1", [record.userId]);
+      await client.query("COMMIT");
+      return { status: "reset" as const, userId: record.userId };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async getSettings(userId: string): Promise<TenantSettings> {
     await this.initializeTenant(userId);
     const result = await this.pool.query<TenantSettings>(

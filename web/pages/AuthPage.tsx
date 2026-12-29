@@ -28,6 +28,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
   const [password, setPassword] = useState("");
   const [usernameState, setUsernameState] = useState<Availability>("idle");
   const [emailState, setEmailState] = useState<Availability>("idle");
+  const [recoveryStep, setRecoveryStep] = useState<0 | 1 | 2 | 3>(0);
   const rules = passwordRules(password);
   const strongPassword = rules.every((rule) => rule.valid);
 
@@ -152,6 +153,50 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
     }
   }
 
+  async function requestPasswordReset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await post("/api/auth/forgot-password", { email });
+      setRecoveryStep(2);
+      setResendIn(60);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await post("/api/auth/reset-password", { email, code, password });
+      setRecoveryStep(3);
+      setCode("");
+      setPassword("");
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendPasswordReset() {
+    setBusy(true);
+    setError("");
+    try {
+      await post("/api/auth/forgot-password", { email });
+      setResendIn(60);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="grid min-h-screen bg-base-200 lg:grid-cols-[1.08fr_.92fr]">
       <section className="hidden min-h-screen flex-col overflow-hidden bg-neutral px-12 py-11 text-neutral-content lg:flex xl:px-20">
@@ -211,7 +256,147 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
         </div>
 
         <div className="mx-auto my-auto w-full max-w-md py-12 lg:py-8">
-          {pendingEmail ? (
+          {recoveryStep > 0 ? (
+            <>
+              <div className="mb-8 grid size-12 place-items-center rounded-box bg-accent/10 text-accent">
+                <Icon name={recoveryStep === 3 ? "check" : "key"} />
+              </div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">
+                Pemulihan akun
+              </p>
+              <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+                {recoveryStep === 1
+                  ? "Lupa password?"
+                  : recoveryStep === 2
+                    ? "Buat password baru"
+                    : "Password berhasil diubah"}
+              </h2>
+              {recoveryStep === 1 && (
+                <>
+                  <p className="mt-3 text-sm leading-6 text-base-content/55">
+                    Masukkan email akun. Jika terdaftar, kami akan mengirim kode
+                    reset 6 digit.
+                  </p>
+                  <form className="mt-8 flex flex-col gap-4" onSubmit={requestPasswordReset}>
+                    <label className="form-control gap-1.5">
+                      <span className="label-text font-semibold">Email</span>
+                      <input
+                        className="input input-bordered w-full"
+                        value={email}
+                        onChange={(event) => setEmail(event.target.value)}
+                        type="email"
+                        autoComplete="email"
+                        placeholder="kamu@example.com"
+                        required
+                        autoFocus
+                      />
+                    </label>
+                    {error && <div role="alert" className="alert alert-error text-sm">{error}</div>}
+                    <button className="btn btn-accent mt-2 w-full" disabled={busy}>
+                      {busy ? "Mengirim..." : "Kirim kode reset"}
+                    </button>
+                  </form>
+                </>
+              )}
+              {recoveryStep === 2 && (
+                <>
+                  <p className="mt-3 text-sm leading-6 text-base-content/55">
+                    Masukkan kode yang dikirim ke{" "}
+                    <strong className="font-mono text-xs text-base-content">{email}</strong>{" "}
+                    dan password baru.
+                  </p>
+                  <form className="mt-8 flex flex-col gap-4" onSubmit={resetPassword}>
+                    <label className="form-control gap-1.5">
+                      <span className="label-text font-semibold">Kode reset</span>
+                      <input
+                        className="input input-bordered w-full text-center font-mono text-xl tracking-[0.45em]"
+                        value={code}
+                        onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="\d{6}"
+                        minLength={6}
+                        maxLength={6}
+                        required
+                        autoFocus
+                        placeholder="000000"
+                      />
+                    </label>
+                    <div className="form-control gap-1.5">
+                      <span className="label-text font-semibold">Password baru</span>
+                      <input
+                        className={`input input-bordered w-full ${password && !strongPassword ? "input-error" : strongPassword ? "input-success" : ""}`}
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={12}
+                        maxLength={256}
+                        required
+                        placeholder="Minimal 12 karakter kuat"
+                      />
+                      <progress
+                        className={`progress h-1 w-full ${strongPassword ? "progress-success" : password ? "progress-warning" : ""}`}
+                        value={rules.filter((rule) => rule.valid).length}
+                        max={rules.length}
+                      />
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[9px]">
+                        {rules.map((rule) => (
+                          <span className={rule.valid ? "text-success" : "text-base-content/35"} key={rule.label}>
+                            {rule.valid ? "✓ " : "○ "}{rule.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    {error && <div role="alert" className="alert alert-error text-sm">{error}</div>}
+                    <button className="btn btn-accent mt-2 w-full" disabled={busy || !strongPassword || code.length !== 6}>
+                      {busy ? "Memproses..." : "Reset password"}
+                    </button>
+                  </form>
+                  <button
+                    className="btn btn-ghost btn-sm mt-4 px-0"
+                    disabled={busy || resendIn > 0}
+                    type="button"
+                    onClick={() => void resendPasswordReset()}
+                  >
+                    {resendIn > 0 ? `Kirim ulang dalam ${resendIn}s` : "Kirim ulang kode"}
+                  </button>
+                </>
+              )}
+              {recoveryStep === 3 && (
+                <>
+                  <p className="mt-3 text-sm leading-6 text-base-content/55">
+                    Semua sesi lama telah keluar. Kamu bisa masuk dengan password
+                    baru.
+                  </p>
+                  <button
+                    className="btn btn-accent mt-8 w-full"
+                    onClick={() => {
+                      setRecoveryStep(0);
+                      setMode("login");
+                      setError("");
+                    }}
+                  >
+                    Kembali ke halaman masuk
+                  </button>
+                </>
+              )}
+              {recoveryStep < 3 && (
+                <button
+                  className="link link-hover mt-5 text-xs text-base-content/45"
+                  type="button"
+                  onClick={() => {
+                    setRecoveryStep(0);
+                    setError("");
+                    setCode("");
+                    setPassword("");
+                  }}
+                >
+                  Kembali ke login
+                </button>
+              )}
+            </>
+          ) : pendingEmail ? (
             <>
               <div className="mb-8 grid size-12 place-items-center rounded-box bg-accent/10 text-accent">
                 <Icon name="key" />
@@ -379,6 +564,19 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                     autoComplete={mode === "login" ? "current-password" : "new-password"}
                     placeholder={mode === "register" ? "Minimal 12 karakter kuat" : "Password akun"}
                   />
+                  {mode === "login" && (
+                    <button
+                      className="link link-hover mt-1 self-end text-[10px] text-accent"
+                      type="button"
+                      onClick={() => {
+                        setRecoveryStep(1);
+                        setPassword("");
+                        setError("");
+                      }}
+                    >
+                      Lupa password?
+                    </button>
+                  )}
                   {mode === "register" && (
                     <>
                       <progress
