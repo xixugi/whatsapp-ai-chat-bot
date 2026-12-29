@@ -4,6 +4,7 @@ export interface UserRecord {
   displayName: string;
   passwordHash: string | null;
   googleSub: string | null;
+  isSuspended: boolean;
 }
 
 export interface TenantSettings {

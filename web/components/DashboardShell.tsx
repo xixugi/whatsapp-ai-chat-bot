@@ -5,7 +5,7 @@ import type { Snapshot, User } from "../types.js";
 import { ConnectionPill } from "./ConnectionPill.js";
 import { Icon } from "./Icon.js";
 
-const tabs: Array<{ id: DashboardTab; label: string; icon: "activity" | "chat" | "settings" }> = [
+const baseTabs: Array<{ id: DashboardTab; label: string; icon: "activity" | "chat" | "settings" | "admin" }> = [
   { id: "overview", label: "Ringkasan", icon: "activity" },
   { id: "conversations", label: "Percakapan", icon: "chat" },
   { id: "settings", label: "Pengaturan", icon: "settings" },
@@ -27,6 +27,13 @@ export function DashboardShell({
   children: (tab: DashboardTab) => React.ReactNode;
 }) {
   const [tab, setActiveTab] = useState(readTab);
+  const tabs = user.isSuperAdmin
+    ? [...baseTabs, { id: "admin" as const, label: "Super Admin", icon: "admin" as const }]
+    : baseTabs;
+
+  useEffect(() => {
+    if (tab === "admin" && !user.isSuperAdmin) setTab("overview");
+  }, [tab, user.isSuperAdmin]);
 
   useEffect(() => {
     const change = () => setActiveTab(readTab());

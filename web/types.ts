@@ -2,6 +2,7 @@ export interface User {
   id: string;
   email: string;
   displayName: string;
+  isSuperAdmin: boolean;
   providers: {
     password: boolean;
     google: boolean;
@@ -41,4 +42,54 @@ export interface Snapshot {
   settings: TenantSettings;
   runtime: Runtime;
   conversations: Conversation[];
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  displayName: string;
+  isSuspended: boolean;
+  createdAt: string;
+  whatsappStatus: Runtime["status"];
+  phoneJid: string | null;
+  aiEnabled: boolean;
+  hasGeminiKey: boolean;
+  conversations: number;
+  messages24h: number;
+  activeSessions: number;
+  lastActivityAt: string | null;
+}
+
+export interface AdminActivity {
+  id: string;
+  action: string;
+  metadata: Record<string, unknown>;
+  ipAddress: string | null;
+  userId: string | null;
+  email: string | null;
+  displayName: string | null;
+  createdAt: string;
+}
+
+export interface AdminDashboard {
+  overview: {
+    users: number;
+    suspendedUsers: number;
+    activeSessions: number;
+    connectedWhatsApp: number;
+    aiEnabledUsers: number;
+    conversations: number;
+    messages24h: number;
+    messages7d: number;
+    aiMessages24h: number;
+    uptimeSeconds: number;
+    requestCount: number;
+    errorCount: number;
+    memoryMb: number;
+    activeWorkers: number;
+    database: string;
+  };
+  users: AdminUser[];
+  activity: AdminActivity[];
+  traffic: Array<{ hour: string; messages: number; aiMessages: number }>;
 }

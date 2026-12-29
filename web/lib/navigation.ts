@@ -1,8 +1,8 @@
-export type DashboardTab = "overview" | "conversations" | "settings";
+export type DashboardTab = "overview" | "conversations" | "settings" | "admin";
 
 export function readTab(): DashboardTab {
   const hash = location.hash.replace("#", "");
-  return hash === "conversations" || hash === "settings" ? hash : "overview";
+  return hash === "conversations" || hash === "settings" || hash === "admin" ? hash : "overview";
 }
 
 export function setTab(tab: DashboardTab) {

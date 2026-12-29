@@ -234,6 +234,7 @@ bun run dev:web
 | `PORT` | Tidak | Default `3100`. |
 | `SESSION_DAYS` | Tidak | Masa login session, default 14 hari. |
 | `COOKIE_SECURE` | Production | `true` ketika memakai HTTPS. |
+| `SUPER_ADMIN_EMAIL` | Tidak | Email akun yang boleh membuka dashboard Super Admin. |
 | `WHATSAPP_AUTH_DIR` | Tidak | Root volume auth per tenant. |
 | `LOG_LEVEL` | Tidak | Level Pino. |
 | `NODE_ENV` | Ya production | Gunakan `production`. |
@@ -247,6 +248,22 @@ bun run dev:web
 | `GOOGLE_REDIRECT_URI` | Callback backend, misalnya `https://domain/api/auth/google/callback`. |
 
 Jika ketiganya tidak dikonfigurasi, login email/password tetap bekerja. UI masih menampilkan tombol Google; klik akan menampilkan error konfigurasi dari backend.
+
+### Super Admin
+
+Set `SUPER_ADMIN_EMAIL` ke email akun pengelola. Hak akses diverifikasi kembali
+oleh backend pada setiap request admin dan tidak dapat diberikan dari UI.
+
+Dashboard Super Admin menyediakan:
+
+- ringkasan pengguna, sesi, worker, WhatsApp, AI, dan traffic pesan;
+- status server, database, uptime, penggunaan memory, request, dan error rate;
+- pencarian dan filter pengguna;
+- suspend/aktivasi akun, revoke seluruh sesi, dan pause AI per pengguna;
+- audit trail aktivitas tanpa menampilkan isi pesan pengguna.
+
+Akunnya harus login ulang setelah `SUPER_ADMIN_EMAIL` diubah atau container
+direcreate agar payload profil memuat status admin terbaru.
 
 ### BYOK
 

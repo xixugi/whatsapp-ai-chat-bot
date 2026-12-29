@@ -24,6 +24,7 @@ services:
       APP_URL: ${APP_URL:?APP_URL is required}
       COOKIE_SECURE: "true"
       SESSION_DAYS: ${SESSION_DAYS:-14}
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-}
       DATABASE_URL: postgres://wa_bot:${POSTGRES_PASSWORD}@postgres:5432/wa_bot
       MASTER_ENCRYPTION_KEY: ${MASTER_ENCRYPTION_KEY:?MASTER_ENCRYPTION_KEY is required}
       WHATSAPP_AUTH_DIR: /app/data/whatsapp-auth

@@ -27,6 +27,9 @@ export class AuthService {
 
   async login(email: string, password: string) {
     const user = await this.repository.findUserByEmail(email);
+    if (user?.isSuspended) {
+      throw new AuthError(403, "Akun dinonaktifkan oleh administrator");
+    }
     if (!user?.passwordHash || !(await verify(user.passwordHash, password))) {
       throw new AuthError(401, "Email atau password salah");
     }
@@ -34,6 +37,9 @@ export class AuthService {
   }
 
   async establishSession(response: Response, user: UserRecord) {
+    if (user.isSuspended) {
+      throw new AuthError(403, "Akun dinonaktifkan oleh administrator");
+    }
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(
       Date.now() + this.config.SESSION_DAYS * 24 * 60 * 60 * 1000,
@@ -46,7 +52,7 @@ export class AuthService {
       expires: expiresAt,
       path: "/",
     });
-    return publicUser(user);
+    return publicUser(user, this.isSuperAdmin(user));
   }
 
   async authenticate(request: Request) {
@@ -98,6 +104,7 @@ export class AuthService {
     if (!expectedState || expectedState !== receivedState) {
       throw new AuthError(400, "OAuth state tidak valid");
     }
+
     if (
       !this.config.GOOGLE_CLIENT_ID ||
       !this.config.GOOGLE_CLIENT_SECRET ||
@@ -154,6 +161,13 @@ export class AuthService {
       profile.sub,
     );
   }
+
+  isSuperAdmin(user: UserRecord) {
+    return Boolean(
+      this.config.SUPER_ADMIN_EMAIL &&
+        user.email.toLowerCase() === this.config.SUPER_ADMIN_EMAIL,
+    );
+  }
 }
 
 export class AuthError extends Error {
@@ -165,11 +179,12 @@ export class AuthError extends Error {
   }
 }
 
-export function publicUser(user: UserRecord) {
+export function publicUser(user: UserRecord, isSuperAdmin = false) {
   return {
     id: user.id,
     email: user.email,
     displayName: user.displayName,
+    isSuperAdmin,
     providers: {
       password: Boolean(user.passwordHash),
       google: Boolean(user.googleSub),

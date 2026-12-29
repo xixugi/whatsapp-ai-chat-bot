@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { readdir } from "node:fs/promises";
 import pg from "pg";
 import type { SaasConfig } from "./saas-config.js";
 
@@ -20,14 +21,18 @@ export class Database {
   }
 
   async migrate() {
-    const migration = await readFile(
-      path.resolve("migrations/001_initial.sql"),
-      "utf8",
+    const migrationFiles = (await readdir(path.resolve("migrations")))
+      .filter((file) => file.endsWith(".sql"))
+      .sort();
+    const migrations = await Promise.all(
+      migrationFiles.map((file) =>
+        readFile(path.resolve("migrations", file), "utf8"),
+      ),
     );
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query(migration);
+      for (const migration of migrations) await client.query(migration);
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");

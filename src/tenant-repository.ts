@@ -14,7 +14,8 @@ export class TenantRepository {
       `INSERT INTO users(email, display_name, password_hash)
        VALUES ($1, $2, $3)
        RETURNING id, email, display_name AS "displayName",
-         password_hash AS "passwordHash", google_sub AS "googleSub"`,
+         password_hash AS "passwordHash", google_sub AS "googleSub",
+         is_suspended AS "isSuspended"`,
       [email.toLowerCase(), displayName.trim(), passwordHash],
     );
     const user = result.rows[0];
@@ -26,7 +27,8 @@ export class TenantRepository {
   async findUserByEmail(email: string) {
     const result = await this.pool.query<UserRecord>(
       `SELECT id, email, display_name AS "displayName",
-        password_hash AS "passwordHash", google_sub AS "googleSub"
+        password_hash AS "passwordHash", google_sub AS "googleSub",
+        is_suspended AS "isSuspended"
        FROM users WHERE email = $1`,
       [email.toLowerCase()],
     );
@@ -36,7 +38,8 @@ export class TenantRepository {
   async findUserById(id: string) {
     const result = await this.pool.query<UserRecord>(
       `SELECT id, email, display_name AS "displayName",
-        password_hash AS "passwordHash", google_sub AS "googleSub"
+        password_hash AS "passwordHash", google_sub AS "googleSub",
+        is_suspended AS "isSuspended"
        FROM users WHERE id = $1`,
       [id],
     );
@@ -52,7 +55,8 @@ export class TenantRepository {
              display_name = EXCLUDED.display_name,
              updated_at = now()
        RETURNING id, email, display_name AS "displayName",
-         password_hash AS "passwordHash", google_sub AS "googleSub"`,
+         password_hash AS "passwordHash", google_sub AS "googleSub",
+         is_suspended AS "isSuspended"`,
       [email.toLowerCase(), displayName, googleSub],
     );
     const user = result.rows[0];
@@ -73,10 +77,12 @@ export class TenantRepository {
   async findSessionUser(tokenHash: string) {
     const result = await this.pool.query<UserRecord>(
       `SELECT u.id, u.email, u.display_name AS "displayName",
-        u.password_hash AS "passwordHash", u.google_sub AS "googleSub"
+        u.password_hash AS "passwordHash", u.google_sub AS "googleSub",
+        u.is_suspended AS "isSuspended"
        FROM login_sessions s
        JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = $1 AND s.expires_at > now()`,
+       WHERE s.token_hash = $1 AND s.expires_at > now()
+         AND u.is_suspended = false`,
       [tokenHash],
     );
     return result.rows[0] ?? null;
@@ -362,6 +368,150 @@ export class TenantRepository {
        WHERE status <> 'disconnected' OR phone_jid IS NOT NULL`,
     );
     return result.rows.map((row) => row.userId);
+  }
+
+  async listAdminUsers() {
+    const result = await this.pool.query<{
+      id: string;
+      email: string;
+      displayName: string;
+      isSuspended: boolean;
+      createdAt: string;
+      whatsappStatus: string;
+      phoneJid: string | null;
+      aiEnabled: boolean;
+      hasGeminiKey: boolean;
+      conversations: number;
+      messages24h: number;
+      activeSessions: number;
+      lastActivityAt: string | null;
+    }>(
+      `SELECT
+        u.id,
+        u.email,
+        u.display_name AS "displayName",
+        u.is_suspended AS "isSuspended",
+        u.created_at::text AS "createdAt",
+        COALESCE(w.status, 'disconnected') AS "whatsappStatus",
+        w.phone_jid AS "phoneJid",
+        COALESCE(s.global_ai_enabled, false) AS "aiEnabled",
+        (s.gemini_api_key_encrypted IS NOT NULL) AS "hasGeminiKey",
+        COUNT(DISTINCT c.id)::int AS conversations,
+        COUNT(DISTINCT m24.id)::int AS "messages24h",
+        COUNT(DISTINCT ls.id)::int AS "activeSessions",
+        MAX(a.created_at)::text AS "lastActivityAt"
+       FROM users u
+       LEFT JOIN whatsapp_accounts w ON w.user_id = u.id
+       LEFT JOIN tenant_settings s ON s.user_id = u.id
+       LEFT JOIN conversations c ON c.user_id = u.id
+       LEFT JOIN messages m24 ON m24.user_id = u.id
+         AND m24.created_at >= now() - interval '24 hours'
+       LEFT JOIN login_sessions ls ON ls.user_id = u.id
+         AND ls.expires_at > now()
+       LEFT JOIN audit_events a ON a.user_id = u.id
+       GROUP BY u.id, w.status, w.phone_jid, s.global_ai_enabled,
+         s.gemini_api_key_encrypted
+       ORDER BY u.created_at DESC`,
+    );
+    return result.rows;
+  }
+
+  async getAdminOverview() {
+    const result = await this.pool.query<{
+      users: number;
+      suspendedUsers: number;
+      activeSessions: number;
+      connectedWhatsApp: number;
+      aiEnabledUsers: number;
+      conversations: number;
+      messages24h: number;
+      messages7d: number;
+      aiMessages24h: number;
+    }>(
+      `SELECT
+        (SELECT COUNT(*)::int FROM users) AS users,
+        (SELECT COUNT(*)::int FROM users WHERE is_suspended) AS "suspendedUsers",
+        (SELECT COUNT(*)::int FROM login_sessions WHERE expires_at > now()) AS "activeSessions",
+        (SELECT COUNT(*)::int FROM whatsapp_accounts WHERE status = 'connected') AS "connectedWhatsApp",
+        (SELECT COUNT(*)::int FROM tenant_settings WHERE global_ai_enabled) AS "aiEnabledUsers",
+        (SELECT COUNT(*)::int FROM conversations) AS conversations,
+        (SELECT COUNT(*)::int FROM messages WHERE created_at >= now() - interval '24 hours') AS "messages24h",
+        (SELECT COUNT(*)::int FROM messages WHERE created_at >= now() - interval '7 days') AS "messages7d",
+        (SELECT COUNT(*)::int FROM messages WHERE role = 'ai' AND created_at >= now() - interval '24 hours') AS "aiMessages24h"`,
+    );
+    return result.rows[0];
+  }
+
+  async listAdminActivity(limit = 100) {
+    const result = await this.pool.query<{
+      id: string;
+      action: string;
+      metadata: Record<string, unknown>;
+      ipAddress: string | null;
+      userId: string | null;
+      email: string | null;
+      displayName: string | null;
+      createdAt: string;
+    }>(
+      `SELECT a.id, a.action, a.metadata, a.ip_address AS "ipAddress",
+        a.user_id AS "userId", u.email, u.display_name AS "displayName",
+        a.created_at::text AS "createdAt"
+       FROM audit_events a
+       LEFT JOIN users u ON u.id = a.user_id
+       ORDER BY a.created_at DESC
+       LIMIT $1`,
+      [limit],
+    );
+    return result.rows;
+  }
+
+  async setUserSuspended(userId: string, suspended: boolean) {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "UPDATE users SET is_suspended=$2, updated_at=now() WHERE id=$1",
+        [userId, suspended],
+      );
+      if (suspended) {
+        await client.query("DELETE FROM login_sessions WHERE user_id=$1", [userId]);
+        await client.query(
+          "UPDATE tenant_settings SET global_ai_enabled=false, updated_at=now() WHERE user_id=$1",
+          [userId],
+        );
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async revokeUserSessions(userId: string) {
+    await this.pool.query("DELETE FROM login_sessions WHERE user_id=$1", [userId]);
+  }
+
+  async getAdminTraffic() {
+    const result = await this.pool.query<{
+      hour: string;
+      messages: number;
+      aiMessages: number;
+    }>(
+      `SELECT hours.hour::text AS hour,
+        COUNT(m.id)::int AS messages,
+        COUNT(m.id) FILTER (WHERE m.role = 'ai')::int AS "aiMessages"
+       FROM generate_series(
+         date_trunc('hour', now()) - interval '23 hours',
+         date_trunc('hour', now()),
+         interval '1 hour'
+       ) AS hours(hour)
+       LEFT JOIN messages m ON date_trunc('hour', m.created_at) = hours.hour
+       GROUP BY hours.hour
+       ORDER BY hours.hour`,
+    );
+    return result.rows;
   }
 
   private async initializeTenant(userId: string) {

@@ -4,6 +4,7 @@ import { AuthPage } from "./pages/AuthPage.js";
 import { ConversationsPage } from "./pages/ConversationsPage.js";
 import { OverviewPage } from "./pages/OverviewPage.js";
 import { SettingsPage } from "./pages/SettingsPage.js";
+import { AdminPage } from "./pages/AdminPage.js";
 
 export function App() {
   const dashboard = useDashboard();
@@ -33,6 +34,9 @@ export function App() {
       onLogout={() => void dashboard.logout()}
     >
       {(tab) => {
+        if (tab === "admin" && dashboard.user?.isSuperAdmin) {
+          return <AdminPage currentUserId={dashboard.user!.id} />;
+        }
         if (tab === "conversations") {
           return (
             <ConversationsPage

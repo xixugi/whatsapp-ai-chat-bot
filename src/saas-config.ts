@@ -14,6 +14,12 @@ const schema = z.object({
     .string()
     .regex(/^[0-9a-fA-F]{64}$/, "MASTER_ENCRYPTION_KEY must be 32 bytes in hex"),
   SESSION_DAYS: z.coerce.number().int().min(1).max(90).default(14),
+  SUPER_ADMIN_EMAIL: z
+    .string()
+    .trim()
+    .email()
+    .transform((email) => email.toLowerCase())
+    .optional(),
   START_WHATSAPP_WORKERS: booleanSchema.default(true),
   COOKIE_SECURE: booleanSchema.default(false),
   GOOGLE_CLIENT_ID: z.string().optional(),

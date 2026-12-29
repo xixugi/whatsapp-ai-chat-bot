@@ -10,6 +10,7 @@ import {
   Moon,
   Radio,
   Settings,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Sun,
@@ -29,6 +30,7 @@ export type IconName =
   | "moon"
   | "phone"
   | "settings"
+  | "admin"
   | "spark"
   | "sun"
   | "users";
@@ -46,6 +48,7 @@ const icons = {
   moon: Moon,
   phone: Smartphone,
   settings: Settings,
+  admin: ShieldCheck,
   spark: Sparkles,
   sun: Sun,
   users: Users,

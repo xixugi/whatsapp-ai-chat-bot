@@ -26,6 +26,9 @@ export class SaasServer {
     { count: number; resetAt: number }
   >();
   private workerManager!: TenantWorkerManager;
+  private readonly startedAt = Date.now();
+  private requestCount = 0;
+  private errorCount = 0;
 
   constructor(
     private readonly repository: TenantRepository,
@@ -38,6 +41,17 @@ export class SaasServer {
     const app = express();
     app.disable("x-powered-by");
     app.set("trust proxy", 1);
+    app.use((request, response, next) => {
+      if (request.path.startsWith("/health")) {
+        next();
+        return;
+      }
+      this.requestCount += 1;
+      response.on("finish", () => {
+        if (response.statusCode >= 500) this.errorCount += 1;
+      });
+      next();
+    });
     app.use(cookieParser());
     app.use(express.json({ limit: "32kb" }));
 
@@ -142,7 +156,8 @@ export class SaasServer {
     });
 
     app.get("/api/auth/me", (request, response) => {
-      response.json({ user: publicUser(userOf(request)) });
+      const user = userOf(request);
+      response.json({ user: publicUser(user, this.auth.isSuperAdmin(user)) });
     });
 
     app.get("/api/bootstrap", async (request, response, next) => {
@@ -311,6 +326,85 @@ export class SaasServer {
       }
     });
 
+    app.get("/api/admin/overview", async (request, response, next) => {
+      try {
+        this.assertAdmin(request);
+        const [overview, users, activity, traffic] = await Promise.all([
+          this.repository.getAdminOverview(),
+          this.repository.listAdminUsers(),
+          this.repository.listAdminActivity(80),
+          this.repository.getAdminTraffic(),
+        ]);
+        const memory = process.memoryUsage();
+        response.json({
+          overview: {
+            ...overview,
+            uptimeSeconds: Math.floor((Date.now() - this.startedAt) / 1000),
+            requestCount: this.requestCount,
+            errorCount: this.errorCount,
+            memoryMb: Math.round(memory.rss / 1024 / 1024),
+            activeWorkers: this.workerManager.activeCount(),
+            database: "healthy",
+          },
+          users,
+          activity,
+          traffic,
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/admin/users/:userId/action", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const admin = this.assertAdmin(request);
+        const userId = z.string().uuid().parse(request.params.userId);
+        const input = z
+          .object({
+            action: z.enum(["suspend", "activate", "pause-ai", "revoke-sessions"]),
+          })
+          .parse(request.body);
+        const target = await this.repository.findUserById(userId);
+        if (!target) {
+          response.status(404).json({ error: "User tidak ditemukan" });
+          return;
+        }
+        if (target.id === admin.id && input.action === "suspend") {
+          response.status(400).json({ error: "Super admin tidak dapat menonaktifkan dirinya sendiri" });
+          return;
+        }
+
+        if (input.action === "suspend") {
+          await this.repository.setUserSuspended(userId, true);
+          await this.workerManager.logout(userId);
+          await this.repository.setWhatsAppRuntime(userId, {
+            status: "disconnected",
+            pairingQr: null,
+            phoneJid: null,
+            lastError: "Workspace dinonaktifkan oleh administrator",
+          });
+        } else if (input.action === "activate") {
+          await this.repository.setUserSuspended(userId, false);
+        } else if (input.action === "pause-ai") {
+          await this.repository.setGlobalAi(userId, false);
+        } else {
+          await this.repository.revokeUserSessions(userId);
+        }
+
+        await this.repository.audit(
+          admin.id,
+          "admin_user_action",
+          { targetUserId: userId, action: input.action },
+          request.ip,
+        );
+        this.notify(userId);
+        response.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    });
+
     app.use(express.static(path.resolve("dist/client")));
     app.use((_request, response) => {
       response.sendFile(path.resolve("dist/client/index.html"));
@@ -417,6 +511,14 @@ export class SaasServer {
     if (new URL(origin).origin !== new URL(this.config.APP_URL).origin) {
       throw new AuthError(403, "Origin tidak diizinkan");
     }
+  }
+
+  private assertAdmin(request: Request) {
+    const user = userOf(request);
+    if (!this.auth.isSuperAdmin(user) || user.isSuspended) {
+      throw new AuthError(403, "Akses super admin diperlukan");
+    }
+    return user;
   }
 
   private readonly throttleLogin = (

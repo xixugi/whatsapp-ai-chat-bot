@@ -388,6 +388,10 @@ export class TenantWorkerManager {
     );
   }
 
+  activeCount() {
+    return this.workers.size;
+  }
+
   async stop() {
     await Promise.all([...this.workers.values()].map((worker) => worker.stop()));
     this.workers.clear();
