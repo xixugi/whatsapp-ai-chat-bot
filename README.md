@@ -144,22 +144,22 @@ Do not commit `.env`, API keys, OAuth secrets, or the master encryption key.
 6. Add the authorized origin:
 
 ```text
-https://wabot.xixugi.io
+https://wabot.example.com
 ```
 
 7. Add the authorized redirect URI:
 
 ```text
-https://wabot.xixugi.io/api/auth/google/callback
+https://wabot.example.com/api/auth/google/callback
 ```
 
 8. Set:
 
 ```dotenv
-APP_URL=https://wabot.xixugi.io
+APP_URL=https://wabot.example.com
 GOOGLE_CLIENT_ID=<client-id>
 GOOGLE_CLIENT_SECRET=<client-secret>
-GOOGLE_REDIRECT_URI=https://wabot.xixugi.io/api/auth/google/callback
+GOOGLE_REDIRECT_URI=https://wabot.example.com/api/auth/google/callback
 ```
 
 9. Recreate the app:
