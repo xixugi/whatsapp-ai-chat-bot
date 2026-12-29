@@ -4,6 +4,20 @@ A multi-tenant WhatsApp AI takeover application with a human-first workflow.
 Users control when AI replies, while each account keeps its own WhatsApp
 session, conversations, settings, encrypted Gemini key, and takeover state.
 
+## Documentation
+
+- [Feature guide](docs/FEATURES.md)
+- [Architecture and request flows](docs/ARCHITECTURE.md)
+- [Complete API reference](docs/API.md)
+- [Security, privacy, and data lifecycle](docs/SECURITY.md)
+- [Deployment, backup, and operations](docs/OPERATIONS.md)
+- [Documentation index](docs/README.md)
+- [English i18n guide](docs/I18N.md)
+- [Indonesian i18n guide](docs/I18N.id.md)
+
+README is the quick-start overview. The detailed behavior, API contracts,
+security boundaries, and operational procedures live in the guides above.
+
 ## Features
 
 - Email/password and Google OAuth authentication
@@ -12,6 +26,7 @@ session, conversations, settings, encrypted Gemini key, and takeover state.
 - Strong password requirements
 - Editable account profile with upload or free original avatar pack
 - Email-change verification and password update with session revocation
+- Login-session listing and per-session revocation
 - English and Indonesian UI; English is the default
 - Per-user WhatsApp QR pairing and persistent Baileys sessions
 - Global BRB mode and per-conversation AI pause/resume
@@ -19,6 +34,10 @@ session, conversations, settings, encrypted Gemini key, and takeover state.
 - Search, filter, sort, and paginate contacts and groups
 - Workspace activity log for AI replies, failures, and WhatsApp connectivity
 - Per-user Gemini model, API key, and persona
+- Safe mode for payment, address, health, commitment, and complaint topics
+- Tenant knowledge base, persona playground, and manual conversation inbox
+- Browser notification center and operational alert events
+- Timezone-aware takeover schedules and daily request/token limits
 - Configurable 7, 30, 90, or 365-day message retention
 - Manual message-history deletion from workspace Settings
 - Super Admin dashboard with user, activity, traffic, and server metrics
@@ -238,53 +257,8 @@ persona. The latest message language determines the reply language.
 
 ## API
 
-Tenant APIs use the session cookie. Mutating browser requests must originate from
-`APP_URL`.
-
-### Authentication
-
-| Endpoint | Method | Purpose |
-| --- | --- | --- |
-| `/api/auth/register` | POST | Register and send verification OTP |
-| `/api/auth/login` | POST | Sign in |
-| `/api/auth/verify-email` | POST | Verify registration OTP |
-| `/api/auth/resend-verification` | POST | Resend verification OTP |
-| `/api/auth/forgot-password` | POST | Request password-reset OTP |
-| `/api/auth/reset-password` | POST | Reset password |
-| `/api/auth/logout` | POST | End session |
-| `/api/auth/me` | GET | Current user |
-| `/api/auth/google` | GET | Begin Google OAuth |
-| `/api/auth/google/callback` | GET | OAuth callback |
-
-### Tenant
-
-| Endpoint | Method | Purpose |
-| --- | --- | --- |
-| `/api/bootstrap` | GET | Settings, runtime, and conversation snapshot |
-| `/api/conversations` | GET | Search, filter, sort, and paginate conversations |
-| `/api/events` | GET | Tenant SSE updates |
-| `/api/whatsapp/pair` | POST | Start worker and QR pairing |
-| `/api/whatsapp/disconnect` | POST | Logout and remove auth |
-| `/api/settings` | PUT | Update settings |
-| `/api/settings/api-key` | DELETE | Remove Gemini key |
-| `/api/settings/gemini-test` | POST | Validate the configured Gemini connection |
-| `/api/privacy/message-history` | DELETE | Delete stored message history |
-| `/api/account/export` | GET | Download the current user's workspace data |
-| `/api/account` | DELETE | Permanently delete the current account |
-| `/api/knowledge` | GET, PUT | List and save tenant knowledge documents |
-| `/api/playground` | POST | Test persona and knowledge-base replies safely |
-| `/api/account/sessions` | GET | List active login sessions |
-| `/api/notifications` | GET | List workspace notifications |
-| `/api/takeover` | POST | Enable/disable global takeover |
-| `/api/chats/:jid` | POST | Pause/resume one chat |
-
-### Super Admin
-
-| Endpoint | Method | Purpose |
-| --- | --- | --- |
-| `/api/admin/overview` | GET | Users, metrics, traffic, and activity |
-| `/api/admin/users/:userId/action` | POST | User administration action |
-| `/api/admin/users/:userId` | DELETE | Permanently delete account |
+See the [complete API reference](docs/API.md) for request shapes, access rules,
+response behavior, rate limits, and endpoint examples.
 
 ### Health
 
