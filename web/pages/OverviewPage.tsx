@@ -11,7 +11,7 @@ export function OverviewPage({
 }: {
   snapshot: Snapshot;
   busy: boolean;
-  run: (action: () => Promise<Snapshot>, message?: string) => Promise<void>;
+  run: (action: () => Promise<Snapshot>, message?: string) => Promise<boolean>;
 }) {
   const activeChats = snapshot.conversations.filter(
     (conversation) => conversation.mode === "ai",

@@ -17,6 +17,8 @@ session, conversations, settings, encrypted Gemini key, and takeover state.
 - Global BRB mode and per-conversation AI pause/resume
 - Manual replies automatically pause the related conversation
 - Per-user Gemini model, API key, and persona
+- Configurable 7, 30, 90, or 365-day message retention
+- Manual message-history deletion from workspace Settings
 - Super Admin dashboard with user, activity, traffic, and server metrics
 - Suspend, activate, revoke sessions, pause AI, and permanently delete users
 - Dark Obsidian Pulse design using DaisyUI and Tailwind
@@ -61,6 +63,11 @@ Bun + Express
 WhatsApp cryptographic sessions are stored under isolated user UUID
 directories. Metadata, conversations, settings, and audit events are stored in
 PostgreSQL.
+
+Message bodies are removed automatically according to each tenant's retention
+setting. Empty expired conversations and expired login/OTP records are also
+cleaned up hourly. Users can delete all stored message history at any time
+without disconnecting WhatsApp or resetting their other settings.
 
 ## Requirements
 
@@ -257,6 +264,7 @@ Tenant APIs use the session cookie. Mutating browser requests must originate fro
 | `/api/whatsapp/disconnect` | POST | Logout and remove auth |
 | `/api/settings` | PUT | Update settings |
 | `/api/settings/api-key` | DELETE | Remove Gemini key |
+| `/api/privacy/message-history` | DELETE | Delete stored message history |
 | `/api/takeover` | POST | Enable/disable global takeover |
 | `/api/chats/:jid` | POST | Pause/resume one chat |
 
@@ -455,6 +463,7 @@ state, JID allowlist, and that the message is not a newsletter.
 - Baileys is not the official WhatsApp Cloud API.
 - WhatsApp may restrict or block phone numbers.
 - Gemini quotas and model availability apply.
+- Conversation context needed for replies is sent to the configured Gemini provider.
 - AI responses can be wrong and require supervision.
 - Do not use the project for spam, impersonation, phishing, or mass messaging.
 

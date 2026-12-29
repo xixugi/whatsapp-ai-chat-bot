@@ -13,7 +13,7 @@ export function ConversationsPage({
 }: {
   snapshot: Snapshot;
   busy: boolean;
-  run: (action: () => Promise<Snapshot>) => Promise<void>;
+  run: (action: () => Promise<Snapshot>) => Promise<boolean>;
 }) {
   const { t } = useI18n();
   return (

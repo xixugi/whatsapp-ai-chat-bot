@@ -20,6 +20,7 @@ export interface TenantSettings {
   allowGroups: boolean;
   messageDebounceMs: number;
   maxContextMessages: number;
+  messageRetentionDays: 7 | 30 | 90 | 365;
   allowedJids: string[];
 }
 

@@ -397,6 +397,7 @@ export class TenantRepository {
         allow_groups AS "allowGroups",
         message_debounce_ms AS "messageDebounceMs",
         max_context_messages AS "maxContextMessages",
+        message_retention_days AS "messageRetentionDays",
         allowed_jids AS "allowedJids"
        FROM tenant_settings WHERE user_id = $1`,
       [userId],
@@ -417,6 +418,7 @@ export class TenantRepository {
       allowGroups?: boolean;
       messageDebounceMs?: number;
       maxContextMessages?: number;
+      messageRetentionDays?: number;
       allowedJids?: string[];
     },
   ) {
@@ -430,7 +432,8 @@ export class TenantRepository {
         allow_groups = COALESCE($7, allow_groups),
         message_debounce_ms = COALESCE($8, message_debounce_ms),
         max_context_messages = COALESCE($9, max_context_messages),
-        allowed_jids = COALESCE($10, allowed_jids),
+        message_retention_days = COALESCE($10, message_retention_days),
+        allowed_jids = COALESCE($11, allowed_jids),
         updated_at = now()
        WHERE user_id = $1`,
       [
@@ -443,9 +446,46 @@ export class TenantRepository {
         values.allowGroups,
         values.messageDebounceMs,
         values.maxContextMessages,
+        values.messageRetentionDays,
         values.allowedJids,
       ],
     );
+  }
+
+  async clearMessageHistory(userId: string) {
+    const result = await this.pool.query(
+      "DELETE FROM messages WHERE user_id=$1",
+      [userId],
+    );
+    return result.rowCount ?? 0;
+  }
+
+  async cleanupExpiredData() {
+    const messages = await this.pool.query(
+      `DELETE FROM messages m
+       USING tenant_settings s
+       WHERE m.user_id=s.user_id
+         AND m.created_at < now() - make_interval(days => s.message_retention_days)`,
+    );
+    await this.pool.query(
+      `DELETE FROM conversations c
+       USING tenant_settings s
+       WHERE c.user_id=s.user_id
+         AND c.updated_at < now() - make_interval(days => s.message_retention_days)
+         AND NOT EXISTS (
+           SELECT 1 FROM messages m WHERE m.conversation_id=c.id
+         )`,
+    );
+    await this.pool.query(
+      `DELETE FROM login_sessions WHERE expires_at <= now()`,
+    );
+    await this.pool.query(
+      `DELETE FROM email_verifications WHERE expires_at <= now()`,
+    );
+    await this.pool.query(
+      `DELETE FROM password_resets WHERE expires_at <= now()`,
+    );
+    return messages.rowCount ?? 0;
   }
 
   clearGeminiKey(userId: string) {

@@ -1,3 +1,13 @@
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const request = () => fetch(path, {
       credentials: "same-origin",
@@ -19,7 +29,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     const payload = (await response.json().catch(() => ({}))) as {
       error?: string;
     };
-    throw new Error(payload.error ?? `HTTP ${response.status}`);
+    throw new ApiError(payload.error ?? `HTTP ${response.status}`, response.status);
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;

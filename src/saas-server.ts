@@ -26,6 +26,7 @@ export class SaasServer {
     { count: number; resetAt: number }
   >();
   private workerManager!: TenantWorkerManager;
+  private cleanupTimer?: ReturnType<typeof setInterval>;
   private readonly startedAt = Date.now();
   private requestCount = 0;
   private errorCount = 0;
@@ -359,6 +360,14 @@ export class SaasServer {
             allowGroups: z.boolean().optional(),
             messageDebounceMs: z.number().int().min(0).max(30_000).optional(),
             maxContextMessages: z.number().int().min(2).max(50).optional(),
+            messageRetentionDays: z
+              .union([
+                z.literal(7),
+                z.literal(30),
+                z.literal(90),
+                z.literal(365),
+              ])
+              .optional(),
             allowedJids: z
               .array(z.string().max(120))
               .max(200)
@@ -376,6 +385,7 @@ export class SaasServer {
           allowGroups: input.allowGroups,
           messageDebounceMs: input.messageDebounceMs,
           maxContextMessages: input.maxContextMessages,
+          messageRetentionDays: input.messageRetentionDays,
           allowedJids: input.allowedJids,
         });
         await this.repository.audit(
@@ -515,6 +525,24 @@ export class SaasServer {
         const user = userOf(request);
         await this.repository.clearGeminiKey(user.id);
         await this.repository.audit(user.id, "gemini_key_deleted", {}, request.ip);
+        this.notify(user.id);
+        response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.delete("/api/privacy/message-history", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const deletedMessages = await this.repository.clearMessageHistory(user.id);
+        await this.repository.audit(
+          user.id,
+          "message_history_deleted",
+          { deletedMessages },
+          request.ip,
+        );
         this.notify(user.id);
         response.json(await this.snapshot(user.id));
       } catch (error) {
@@ -740,6 +768,12 @@ export class SaasServer {
     if (this.config.START_WHATSAPP_WORKERS) {
       await this.workerManager.startExisting();
     }
+    await this.runDataCleanup();
+    this.cleanupTimer = setInterval(
+      () => void this.runDataCleanup(),
+      60 * 60 * 1000,
+    );
+    this.cleanupTimer.unref();
 
     const server = createServer(app);
     this.httpServer = server;
@@ -750,6 +784,7 @@ export class SaasServer {
   }
 
   async stop() {
+    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
     for (const clients of this.eventClients.values()) {
       for (const client of clients) client.end();
     }
@@ -776,6 +811,7 @@ export class SaasServer {
         allowGroups: settings.allowGroups,
         messageDebounceMs: settings.messageDebounceMs,
         maxContextMessages: settings.maxContextMessages,
+        messageRetentionDays: settings.messageRetentionDays,
         allowedJids: settings.allowedJids,
       },
       runtime,
@@ -792,6 +828,14 @@ export class SaasServer {
         for (const client of clients) client.write(payload);
       })
       .catch((error) => console.error("Failed to publish tenant snapshot", error));
+  }
+
+  private async runDataCleanup() {
+    try {
+      await this.repository.cleanupExpiredData();
+    } catch (error) {
+      console.error("Failed to clean up expired tenant data", error);
+    }
   }
 
   private assertBrowserOrigin(request: Request) {

@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../api.js";
+import { ApiError, api } from "../api.js";
 import { messageOf } from "../lib/format.js";
 import type { Snapshot, User } from "../types.js";
 
-type View = "loading" | "auth" | "dashboard";
+type View = "loading" | "auth" | "dashboard" | "error";
 
 export function useDashboard() {
   const [view, setView] = useState<View>("loading");
   const [user, setUser] = useState<User | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState("");
+  const [connectionError, setConnectionError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -24,16 +25,29 @@ export function useDashboard() {
   }, []);
 
   useEffect(() => {
-    void loadDashboard().catch(() => setView("auth"));
+    void loadDashboard().catch((caught) => {
+      if (caught instanceof ApiError && caught.status === 401) {
+        setView("auth");
+        return;
+      }
+      setError(messageOf(caught));
+      setView("error");
+    });
   }, [loadDashboard]);
 
   useEffect(() => {
     if (view !== "dashboard") return;
     const events = new EventSource("/api/events");
-    events.onmessage = (event) => setSnapshot(JSON.parse(event.data) as Snapshot);
+    events.onmessage = (event) => {
+      try {
+        setSnapshot(JSON.parse(event.data) as Snapshot);
+      } catch {
+        setConnectionError("Data live tidak valid. Menunggu pembaruan berikutnya...");
+      }
+    };
     events.onerror = () =>
-      setError("Koneksi live terputus. Mencoba tersambung kembali...");
-    events.onopen = () => setError("");
+      setConnectionError("Koneksi live terputus. Mencoba tersambung kembali...");
+    events.onopen = () => setConnectionError("");
     return () => events.close();
   }, [view]);
 
@@ -50,10 +64,23 @@ export function useDashboard() {
     try {
       setSnapshot(await action());
       if (message) setNotice(message);
+      return true;
     } catch (caught) {
       setError(messageOf(caught));
+      return false;
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function retryDashboard() {
+    setView("loading");
+    setError("");
+    try {
+      await loadDashboard();
+    } catch (caught) {
+      setError(messageOf(caught));
+      setView("error");
     }
   }
 
@@ -72,11 +99,12 @@ export function useDashboard() {
     view,
     user,
     snapshot,
-    error,
+    error: error || connectionError,
     notice,
     busy,
     loadDashboard,
     run,
+    retryDashboard,
     logout,
     updateUser,
   };

@@ -35,7 +35,7 @@ export function SettingsPage({
   onUserUpdated,
 }: {
   settings: TenantSettings;
-  run: (action: () => Promise<Snapshot>, message?: string) => Promise<void>;
+  run: (action: () => Promise<Snapshot>, message?: string) => Promise<boolean>;
   user: import("../types.js").User;
   onUserUpdated: (user: import("../types.js").User) => void;
 }) {
@@ -45,8 +45,12 @@ export function SettingsPage({
   const [autoPause, setAutoPause] = useState(settings.autoPauseOnHumanReply);
   const [allowGroups, setAllowGroups] = useState(settings.allowGroups);
   const [debounce, setDebounce] = useState(settings.messageDebounceMs);
+  const [retentionDays, setRetentionDays] = useState(
+    settings.messageRetentionDays,
+  );
   const [allowedJids, setAllowedJids] = useState(settings.allowedJids.join(", "));
   const [busy, setBusy] = useState(false);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
   const { t } = useI18n();
 
   useEffect(() => {
@@ -55,6 +59,7 @@ export function SettingsPage({
     setAutoPause(settings.autoPauseOnHumanReply);
     setAllowGroups(settings.allowGroups);
     setDebounce(settings.messageDebounceMs);
+    setRetentionDays(settings.messageRetentionDays);
     setAllowedJids(settings.allowedJids.join(", "));
   }, [settings]);
 
@@ -62,7 +67,7 @@ export function SettingsPage({
     event.preventDefault();
     setBusy(true);
     try {
-      await run(
+      const saved = await run(
         () =>
           put("/api/settings", {
             ...(apiKey ? { geminiApiKey: apiKey } : {}),
@@ -71,6 +76,7 @@ export function SettingsPage({
             autoPauseOnHumanReply: autoPause,
             allowGroups,
             messageDebounceMs: debounce,
+            messageRetentionDays: retentionDays,
             allowedJids: allowedJids
               .split(",")
               .map((jid) => jid.trim())
@@ -78,7 +84,7 @@ export function SettingsPage({
           }),
         t("settingsSaved"),
       );
-      setApiKey("");
+      if (saved) setApiKey("");
     } finally {
       setBusy(false);
     }
@@ -190,6 +196,66 @@ export function SettingsPage({
               </label>
             </div>
           </article>
+
+          <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
+            <SectionTitle eyebrow={t("privacyEyebrow")} title={t("dataPrivacy")} />
+            <div className="mt-7 grid gap-5 md:grid-cols-2">
+              <label className="form-control gap-1.5">
+                <span className="label-text font-semibold">{t("messageRetention")}</span>
+                <select
+                  className="select select-bordered w-full"
+                  value={retentionDays}
+                  onChange={(event) =>
+                    setRetentionDays(
+                      Number(event.target.value) as 7 | 30 | 90 | 365,
+                    )
+                  }
+                >
+                  <option value={7}>{t("retention7")}</option>
+                  <option value={30}>{t("retention30")}</option>
+                  <option value={90}>{t("retention90")}</option>
+                  <option value={365}>{t("retention365")}</option>
+                </select>
+                <small className="text-[9px] leading-4 text-base-content/40">
+                  {t("retentionHelp")}
+                </small>
+              </label>
+              <div className="alert bg-warning/10 text-base-content">
+                <Icon name="check" className="size-4 shrink-0 text-warning" />
+                <div className="text-[10px] leading-5">
+                  <strong className="block text-xs">{t("privacyNotice")}</strong>
+                  <p className="mt-1 text-base-content/55">{t("privacyNoticeDetail")}</p>
+                </div>
+              </div>
+            </div>
+            <div className="mt-5 flex flex-col gap-3 border-t border-base-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-[10px] leading-5 text-base-content/45">
+                {t("clearHistoryHelp")}
+              </p>
+              <button
+                className="btn btn-outline btn-error btn-sm shrink-0"
+                type="button"
+                disabled={busy || privacyBusy}
+                onClick={async () => {
+                  if (!confirm(t("clearHistoryConfirm"))) return;
+                  setPrivacyBusy(true);
+                  try {
+                    await run(
+                      () =>
+                        api<Snapshot>("/api/privacy/message-history", {
+                          method: "DELETE",
+                        }),
+                      t("historyCleared"),
+                    );
+                  } finally {
+                    setPrivacyBusy(false);
+                  }
+                }}
+              >
+                {privacyBusy ? t("deleting") : t("clearHistory")}
+              </button>
+            </div>
+          </article>
         </div>
 
         <aside className="xl:sticky xl:top-24">
@@ -222,7 +288,7 @@ export function SettingsPage({
                 {t("deleteApiKey")}
               </button>
             )}
-            <button className="btn btn-accent sm:ml-auto" disabled={busy}>
+            <button className="btn btn-accent sm:ml-auto" disabled={busy || privacyBusy}>
               <span>{busy ? t("saving") : t("saveChanges")}</span>
               {!busy && <Icon name="check" className="size-4" />}
             </button>
