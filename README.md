@@ -282,7 +282,10 @@ Tidak ada `GEMINI_API_KEY` global. Setiap user memasukkan API key Gemini di dash
 
 ### Email/password
 
-- Registrasi memerlukan email, nama, dan password minimal 10 karakter.
+- Registrasi memerlukan email, username, dan password minimal 12 karakter.
+- Username harus unik, dihitung case-insensitive dan mengabaikan spasi awal/akhir.
+- Email harus unik dan dinormalisasi ke lowercase.
+- Password harus memuat huruf besar, huruf kecil, angka, dan simbol.
 - Registrasi email mengirim kode 6 digit dan baru membuat session setelah OTP valid.
 - Password disimpan sebagai hash Argon2.
 - Email dinormalisasi ke lowercase.

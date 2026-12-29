@@ -35,6 +35,16 @@ export class TenantRepository {
     return result.rows[0] ?? null;
   }
 
+  async isDisplayNameAvailable(displayName: string) {
+    const result = await this.pool.query<{ exists: boolean }>(
+      `SELECT EXISTS(
+        SELECT 1 FROM users WHERE lower(btrim(display_name))=lower(btrim($1))
+      ) AS exists`,
+      [displayName],
+    );
+    return !result.rows[0]?.exists;
+  }
+
   async findUserById(id: string) {
     const result = await this.pool.query<UserRecord>(
       `SELECT id, email, display_name AS "displayName",
@@ -47,6 +57,14 @@ export class TenantRepository {
   }
 
   async upsertGoogleUser(email: string, displayName: string, googleSub: string) {
+    const existing = await this.findUserByEmail(email);
+    let uniqueDisplayName = displayName.trim();
+    if (
+      !existing &&
+      !(await this.isDisplayNameAvailable(uniqueDisplayName))
+    ) {
+      uniqueDisplayName = `${uniqueDisplayName.slice(0, 70)}-${googleSub.slice(-8)}`;
+    }
     const result = await this.pool.query<UserRecord>(
       `INSERT INTO users(email, display_name, google_sub, email_verified)
        VALUES ($1, $2, $3, true)
@@ -58,7 +76,7 @@ export class TenantRepository {
        RETURNING id, email, display_name AS "displayName",
          password_hash AS "passwordHash", google_sub AS "googleSub",
          is_suspended AS "isSuspended", email_verified AS "emailVerified"`,
-      [email.toLowerCase(), displayName, googleSub],
+      [email.toLowerCase(), uniqueDisplayName, googleSub],
     );
     const user = result.rows[0];
     if (!user) throw new Error("Failed to authenticate Google user");

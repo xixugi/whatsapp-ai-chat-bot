@@ -66,8 +66,8 @@ export class SaasServer {
         this.assertBrowserOrigin(request);
         const input = z
           .object({
-            email: z.string().email().max(254),
-            password: z.string().min(10).max(256),
+            email: z.string().trim().toLowerCase().email().max(254),
+            password: z.string().min(12).max(256),
             displayName: z.string().trim().min(2).max(80),
           })
           .parse(request.body);
@@ -86,12 +86,45 @@ export class SaasServer {
       }
     });
 
+    app.get("/api/auth/username-available", async (request, response, next) => {
+      try {
+        const displayName = z
+          .string()
+          .trim()
+          .min(2)
+          .max(80)
+          .parse(request.query.username);
+        response.json({
+          available: await this.repository.isDisplayNameAvailable(displayName),
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/auth/email-available", async (request, response, next) => {
+      try {
+        const email = z
+          .string()
+          .trim()
+          .toLowerCase()
+          .email()
+          .max(254)
+          .parse(request.query.email);
+        response.json({
+          available: !(await this.repository.findUserByEmail(email)),
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
     app.post("/api/auth/login", async (request, response, next) => {
       try {
         this.assertBrowserOrigin(request);
         const input = z
           .object({
-            email: z.string().email().max(254),
+            email: z.string().trim().toLowerCase().email().max(254),
             password: z.string().min(1).max(256),
           })
           .parse(request.body);
@@ -112,7 +145,7 @@ export class SaasServer {
         this.assertBrowserOrigin(request);
         const input = z
           .object({
-            email: z.string().email().max(254),
+            email: z.string().trim().toLowerCase().email().max(254),
             code: z.string().regex(/^\d{6}$/),
           })
           .parse(request.body);
@@ -128,7 +161,7 @@ export class SaasServer {
       try {
         this.assertBrowserOrigin(request);
         const { email } = z
-          .object({ email: z.string().email().max(254) })
+          .object({ email: z.string().trim().toLowerCase().email().max(254) })
           .parse(request.body);
         await this.auth.resendVerification(email);
         response.status(202).json({ sent: true });
@@ -174,6 +207,8 @@ export class SaasServer {
     app.use("/api", async (request, response, next) => {
       if (
         request.path.startsWith("/auth/register") ||
+        request.path.startsWith("/auth/username-available") ||
+        request.path.startsWith("/auth/email-available") ||
         request.path.startsWith("/auth/login") ||
         request.path.startsWith("/auth/verify-email") ||
         request.path.startsWith("/auth/resend-verification") ||
@@ -510,6 +545,17 @@ export class SaasServer {
           return;
         }
         if (isUniqueViolation(error)) {
+          const constraint = (
+            typeof error === "object" &&
+            error !== null &&
+            "constraint" in error
+          )
+            ? String(error.constraint)
+            : "";
+          if (constraint === "users_display_name_unique_idx") {
+            response.status(409).json({ error: "Username sudah digunakan" });
+            return;
+          }
           response.status(409).json({ error: "Data sudah digunakan" });
           return;
         }

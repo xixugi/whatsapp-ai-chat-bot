@@ -1,8 +1,20 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { post } from "../api.js";
+import { api, post } from "../api.js";
 import { messageOf } from "../lib/format.js";
 import { Icon } from "../components/Icon.js";
 import { AiChatBubble } from "../components/AiChatBubble.js";
+
+type Availability = "idle" | "checking" | "available" | "taken";
+
+function passwordRules(password: string) {
+  return [
+    { label: "12+ karakter", valid: password.length >= 12 },
+    { label: "Huruf kecil", valid: /[a-z]/.test(password) },
+    { label: "Huruf besar", valid: /[A-Z]/.test(password) },
+    { label: "Angka", valid: /\d/.test(password) },
+    { label: "Simbol", valid: /[^A-Za-z0-9\s]/.test(password) },
+  ];
+}
 
 export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -11,12 +23,74 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
   const [pendingEmail, setPendingEmail] = useState("");
   const [code, setCode] = useState("");
   const [resendIn, setResendIn] = useState(0);
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [usernameState, setUsernameState] = useState<Availability>("idle");
+  const [emailState, setEmailState] = useState<Availability>("idle");
+  const rules = passwordRules(password);
+  const strongPassword = rules.every((rule) => rule.valid);
 
   useEffect(() => {
     if (resendIn <= 0) return;
     const timer = window.setTimeout(() => setResendIn((value) => value - 1), 1000);
     return () => window.clearTimeout(timer);
   }, [resendIn]);
+
+  useEffect(() => {
+    const username = displayName.trim();
+    if (mode !== "register" || username.length < 2) {
+      setUsernameState("idle");
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setUsernameState("checking");
+      void api<{ available: boolean }>(
+        `/api/auth/username-available?username=${encodeURIComponent(username)}`,
+        { signal: controller.signal },
+      )
+        .then(({ available }) =>
+          setUsernameState(available ? "available" : "taken"),
+        )
+        .catch((caught: unknown) => {
+          if (!controller.signal.aborted) setUsernameState("idle");
+        });
+    }, 350);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [displayName, mode]);
+
+  useEffect(() => {
+    const normalized = email.trim();
+    if (
+      mode !== "register" ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
+    ) {
+      setEmailState("idle");
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setEmailState("checking");
+      void api<{ available: boolean }>(
+        `/api/auth/email-available?email=${encodeURIComponent(normalized)}`,
+        { signal: controller.signal },
+      )
+        .then(({ available }) =>
+          setEmailState(available ? "available" : "taken"),
+        )
+        .catch(() => {
+          if (!controller.signal.aborted) setEmailState("idle");
+        });
+    }, 350);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [email, mode]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,8 +102,8 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
         requiresVerification?: boolean;
         email?: string;
       }>(`/api/auth/${mode}`, {
-        email: data.get("email"),
-        password: data.get("password"),
+        email,
+        password,
         ...(mode === "register" ? { displayName: data.get("displayName") } : {}),
       });
       if (response.requiresVerification && response.email) {
@@ -41,7 +115,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
     } catch (caught) {
       const message = messageOf(caught);
       if (mode === "login" && message.includes("belum diverifikasi")) {
-        setPendingEmail(String(data.get("email") ?? ""));
+        setPendingEmail(email);
         setResendIn(0);
       } else {
         setError(message);
@@ -220,21 +294,120 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
 
               <form className="flex flex-col gap-4" onSubmit={submit}>
                 {mode === "register" && (
-                  <label className="form-control gap-1.5">
-                    <span className="label-text font-semibold">Nama lengkap</span>
-                    <input className="input input-bordered w-full" name="displayName" minLength={2} required autoComplete="name" placeholder="Nama yang ingin ditampilkan" />
-                  </label>
+                  <div className="form-control gap-1.5">
+                    <label className="label-text font-semibold" htmlFor="display-name">Username</label>
+                    <div className={`input input-bordered flex w-full items-center gap-2 ${
+                      usernameState === "taken" ? "input-error" : usernameState === "available" ? "input-success" : ""
+                    }`}>
+                      <input
+                        id="display-name"
+                        className="min-w-0 flex-1 bg-transparent outline-none"
+                        name="displayName"
+                        value={displayName}
+                        onChange={(event) => setDisplayName(event.target.value)}
+                        minLength={2}
+                        maxLength={80}
+                        required
+                        autoComplete="username"
+                        placeholder="Nama unik kamu"
+                      />
+                      {usernameState === "checking" && <span className="loading loading-spinner loading-xs" />}
+                      {usernameState === "available" && <Icon name="check" className="size-4 text-success" />}
+                    </div>
+                    <small className={`text-[10px] ${
+                      usernameState === "taken" ? "text-error" :
+                      usernameState === "available" ? "text-success" :
+                      "text-base-content/40"
+                    }`}>
+                      {usernameState === "taken"
+                        ? "Username sudah digunakan. Coba nama lain."
+                        : usernameState === "available"
+                          ? "Username tersedia."
+                          : "Username harus unik. Spasi di awal/akhir dan huruf besar tidak dibedakan."}
+                    </small>
+                  </div>
                 )}
-                <label className="form-control gap-1.5">
-                  <span className="label-text font-semibold">Email</span>
-                  <input className="input input-bordered w-full" name="email" type="email" required autoComplete="email" placeholder="kamu@example.com" />
-                </label>
-                <label className="form-control gap-1.5">
-                  <span className="label-text font-semibold">Password</span>
-                  <input className="input input-bordered w-full" name="password" type="password" minLength={10} required autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder="Minimal 10 karakter" />
-                </label>
+                <div className="form-control gap-1.5">
+                  <label className="label-text font-semibold" htmlFor="email">Email</label>
+                  <div className={`input input-bordered flex w-full items-center gap-2 ${
+                    mode === "register" && emailState === "taken"
+                      ? "input-error"
+                      : mode === "register" && emailState === "available"
+                        ? "input-success"
+                        : ""
+                  }`}>
+                    <input
+                      id="email"
+                      className="min-w-0 flex-1 bg-transparent outline-none"
+                      name="email"
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      type="email"
+                      required
+                      autoComplete="email"
+                      placeholder="kamu@example.com"
+                    />
+                    {mode === "register" && emailState === "checking" && <span className="loading loading-spinner loading-xs" />}
+                    {mode === "register" && emailState === "available" && <Icon name="check" className="size-4 text-success" />}
+                  </div>
+                  {mode === "register" && (
+                    <small className={`text-[10px] ${
+                      emailState === "taken" ? "text-error" :
+                      emailState === "available" ? "text-success" :
+                      "text-base-content/40"
+                    }`}>
+                      {emailState === "taken"
+                        ? "Email sudah terdaftar. Gunakan email lain atau masuk."
+                        : emailState === "available"
+                          ? "Email tersedia."
+                          : "Kami akan mengirim kode verifikasi 6 digit ke email ini."}
+                    </small>
+                  )}
+                </div>
+                <div className="form-control gap-1.5">
+                  <label className="label-text font-semibold" htmlFor="password">Password</label>
+                  <input
+                    id="password"
+                    className={`input input-bordered w-full ${mode === "register" && password && !strongPassword ? "input-error" : mode === "register" && strongPassword ? "input-success" : ""}`}
+                    name="password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    type="password"
+                    minLength={mode === "register" ? 12 : 1}
+                    maxLength={256}
+                    required
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
+                    placeholder={mode === "register" ? "Minimal 12 karakter kuat" : "Password akun"}
+                  />
+                  {mode === "register" && (
+                    <>
+                      <progress
+                        className={`progress h-1 w-full ${strongPassword ? "progress-success" : password ? "progress-warning" : ""}`}
+                        value={rules.filter((rule) => rule.valid).length}
+                        max={rules.length}
+                      />
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[9px]">
+                        {rules.map((rule) => (
+                          <span className={rule.valid ? "text-success" : "text-base-content/35"} key={rule.label}>
+                            <span className="mr-1">{rule.valid ? "✓" : "○"}</span>
+                            {rule.label}
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
                 {error && <div role="alert" className="alert alert-error text-sm">{error}</div>}
-                <button className="btn btn-accent mt-2 w-full justify-between" disabled={busy}>
+                <button
+                  className="btn btn-accent mt-2 w-full justify-between"
+                  disabled={
+                    busy ||
+                    (mode === "register" &&
+                      (usernameState !== "available" ||
+                        emailState !== "available" ||
+                        !strongPassword))
+                  }
+                >
                   <span>{busy ? "Memproses..." : mode === "login" ? "Masuk ke workspace" : "Kirim kode verifikasi"}</span>
                   {!busy && <Icon name="arrow" className="size-4" />}
                 </button>

@@ -17,11 +17,13 @@ export class AuthService {
   ) {}
 
   async register(email: string, password: string, displayName: string) {
-    if (password.length < 10) {
-      throw new AuthError(400, "Password minimal 10 karakter");
-    }
+    assertStrongPassword(password);
     if (await this.repository.findUserByEmail(email)) {
       throw new AuthError(409, "Email sudah terdaftar");
+    }
+
+    if (!(await this.repository.isDisplayNameAvailable(displayName))) {
+      throw new AuthError(409, "Username sudah digunakan");
     }
     const passwordHash = await hash(password, { memoryCost: 2 ** 16 });
     const user = await this.repository.createUser(email, displayName, passwordHash);
@@ -237,6 +239,26 @@ export class AuthService {
       }
       throw new AuthError(502, "Gagal mengirim email verifikasi. Coba lagi.");
     }
+  }
+}
+
+export function passwordStrength(password: string) {
+  return {
+    length: password.length >= 12,
+    uppercase: /[A-Z]/.test(password),
+    lowercase: /[a-z]/.test(password),
+    number: /\d/.test(password),
+    symbol: /[^A-Za-z0-9\s]/.test(password),
+  };
+}
+
+function assertStrongPassword(password: string) {
+  const rules = passwordStrength(password);
+  if (!Object.values(rules).every(Boolean)) {
+    throw new AuthError(
+      400,
+      "Password harus minimal 12 karakter dan memuat huruf besar, huruf kecil, angka, serta simbol",
+    );
   }
 }
 
