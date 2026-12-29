@@ -1,4 +1,5 @@
 import { Bot, CheckCheck } from "lucide-react";
+import { useI18n } from "../lib/i18n.js";
 
 export function AiChatBubble({
   message,
@@ -9,6 +10,7 @@ export function AiChatBubble({
   time: string;
   delivered?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <div className="chat chat-start">
       <div className="chat-image avatar">
@@ -25,7 +27,7 @@ export function AiChatBubble({
       </div>
       <div className="chat-footer mt-1 flex items-center gap-1 text-[9px] text-base-content/35">
         {delivered && <CheckCheck aria-hidden="true" className="size-3 text-whatsapp" />}
-        {delivered ? "Terkirim" : "Menunggu"}
+        {delivered ? t("delivered") : t("waiting")}
       </div>
     </div>
   );

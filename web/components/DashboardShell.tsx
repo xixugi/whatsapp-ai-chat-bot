@@ -4,11 +4,12 @@ import { readTab, setTab, type DashboardTab } from "../lib/navigation.js";
 import type { Snapshot, User } from "../types.js";
 import { ConnectionPill } from "./ConnectionPill.js";
 import { Icon } from "./Icon.js";
+import { LanguageToggle, useI18n } from "../lib/i18n.js";
 
-const baseTabs: Array<{ id: DashboardTab; label: string; icon: "activity" | "chat" | "settings" | "admin" }> = [
-  { id: "overview", label: "Ringkasan", icon: "activity" },
-  { id: "conversations", label: "Percakapan", icon: "chat" },
-  { id: "settings", label: "Pengaturan", icon: "settings" },
+const tabIds: Array<{ id: DashboardTab; icon: "activity" | "chat" | "settings" | "admin" }> = [
+  { id: "overview", icon: "activity" },
+  { id: "conversations", icon: "chat" },
+  { id: "settings", icon: "settings" },
 ];
 
 export function DashboardShell({
@@ -27,9 +28,14 @@ export function DashboardShell({
   children: (tab: DashboardTab) => React.ReactNode;
 }) {
   const [tab, setActiveTab] = useState(readTab);
+  const { t } = useI18n();
+  const labelFor = (id: DashboardTab) =>
+    id === "overview" ? t("overview") :
+    id === "conversations" ? t("conversations") :
+    id === "settings" ? t("settings") : t("admin");
   const tabs = user.isSuperAdmin
-    ? [...baseTabs, { id: "admin" as const, label: "Super Admin", icon: "admin" as const }]
-    : baseTabs;
+    ? [...tabIds, { id: "admin" as const, icon: "admin" as const }]
+    : tabIds;
 
   useEffect(() => {
     if (tab === "admin" && !user.isSuperAdmin) setTab("overview");
@@ -47,18 +53,19 @@ export function DashboardShell({
       <div className="drawer-content flex min-w-0 flex-col">
         <header className="navbar sticky top-0 z-20 h-[76px] gap-4 border-b border-base-300 bg-base-100/95 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
           <div className="lg:hidden">
-            <label htmlFor="dashboard-drawer" aria-label="Buka menu" className="btn btn-square btn-ghost btn-sm">
+            <label htmlFor="dashboard-drawer" aria-label={t("openMenu")} className="btn btn-square btn-ghost btn-sm">
               <Icon name="menu" />
             </label>
           </div>
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <span className="hidden size-9 place-items-center rounded-lg bg-accent font-black text-accent-content sm:grid lg:hidden">W</span>
             <div>
-              <p className="text-[9px] font-bold uppercase tracking-[0.13em] text-base-content/40 max-sm:hidden">Workspace pribadi</p>
-              <h1 className="text-base font-semibold tracking-tight sm:text-lg">Halo, {firstName(user.displayName)}</h1>
+              <p className="text-[9px] font-bold uppercase tracking-[0.13em] text-base-content/40 max-sm:hidden">{t("workspace")}</p>
+              <h1 className="text-base font-semibold tracking-tight sm:text-lg">{t("hello")}, {firstName(user.displayName)}</h1>
             </div>
           </div>
           <ConnectionPill status={snapshot.runtime.status} />
+          <LanguageToggle compact />
         </header>
 
         <main className="mx-auto w-full max-w-[1320px] px-4 py-6 pb-24 sm:px-6 lg:px-9 lg:py-9">
@@ -89,20 +96,20 @@ export function DashboardShell({
               key={item.id}
             >
               <Icon name={item.icon} />
-              <span className="dock-label">{item.label}</span>
+              <span className="dock-label">{labelFor(item.id)}</span>
             </button>
           ))}
         </nav>
       </div>
 
       <div className="drawer-side z-30">
-        <label htmlFor="dashboard-drawer" aria-label="Tutup menu" className="drawer-overlay" />
+        <label htmlFor="dashboard-drawer" aria-label={t("closeMenu")} className="drawer-overlay" />
         <aside className="flex min-h-full w-[246px] flex-col border-r border-neutral-content/5 bg-neutral p-5 text-neutral-content">
           <div className="flex items-center gap-3 px-2">
             <span className="grid size-10 place-items-center rounded-xl bg-accent font-black text-accent-content">W</span>
             <div>
               <strong className="block text-base">Wabot</strong>
-              <span className="block text-[10px] text-neutral-content/40">Human-first assistant</span>
+              <span className="block text-[10px] text-neutral-content/40">{t("humanFirst")}</span>
             </div>
           </div>
 
@@ -115,7 +122,7 @@ export function DashboardShell({
                 key={item.id}
               >
                 <Icon name={item.icon} />
-                <span>{item.label}</span>
+                <span>{labelFor(item.id)}</span>
                 <Icon name="chevron" className={`ml-auto size-4 ${tab === item.id ? "opacity-60" : "opacity-0"}`} />
               </button>
             ))}
@@ -131,7 +138,7 @@ export function DashboardShell({
             </div>
             <button className="btn btn-ghost btn-sm mt-3 w-full justify-start px-0 text-neutral-content/40" onClick={onLogout}>
               <Icon name="logout" className="size-4" />
-              Keluar dari workspace
+              {t("logout")}
             </button>
           </div>
         </aside>

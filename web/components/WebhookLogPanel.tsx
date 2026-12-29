@@ -1,4 +1,5 @@
 import { Braces, CheckCircle2, Clock3, TriangleAlert, XCircle } from "lucide-react";
+import { useI18n } from "../lib/i18n.js";
 
 export type WebhookLog = {
   id: string;
@@ -9,19 +10,19 @@ export type WebhookLog = {
   payload?: unknown;
 };
 
-const states = {
-  success: { icon: CheckCircle2, badge: "badge-success", label: "Berhasil" },
-  warning: { icon: TriangleAlert, badge: "badge-warning", label: "Peringatan" },
-  error: { icon: XCircle, badge: "badge-error", label: "Gagal" },
-};
-
 export function WebhookLogPanel({
   logs,
-  title = "Log webhook",
+  title,
 }: {
   logs: WebhookLog[];
   title?: string;
 }) {
+  const { t } = useI18n();
+  const states = {
+    success: { icon: CheckCircle2, badge: "badge-success", label: t("success") },
+    warning: { icon: TriangleAlert, badge: "badge-warning", label: t("warning") },
+    error: { icon: XCircle, badge: "badge-error", label: t("failed") },
+  };
   return (
     <article className="card card-border bg-base-100 shadow-xs">
       <div className="card-body gap-4 p-5">
@@ -34,11 +35,11 @@ export function WebhookLogPanel({
               <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-base-content/40">
                 Developer
               </p>
-              <h3 className="mt-1 font-semibold">{title}</h3>
+              <h3 className="mt-1 font-semibold">{title ?? t("webhookLog")}</h3>
             </div>
           </div>
           <span className="badge badge-ghost border border-base-300 font-mono text-[10px]">
-            {logs.length} event
+            {logs.length} {t("events")}
           </span>
         </div>
 
@@ -46,7 +47,7 @@ export function WebhookLogPanel({
           <div className="flex min-h-32 items-center justify-center rounded-box border border-dashed border-base-300 bg-base-200/40 px-5 text-center">
             <div>
               <Clock3 aria-hidden="true" className="mx-auto size-5 text-base-content/25" />
-              <p className="mt-3 text-xs text-base-content/40">Belum ada event webhook.</p>
+              <p className="mt-3 text-xs text-base-content/40">{t("noWebhookEvents")}</p>
             </div>
           </div>
         ) : (

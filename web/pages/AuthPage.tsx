@@ -3,16 +3,17 @@ import { api, post } from "../api.js";
 import { messageOf } from "../lib/format.js";
 import { Icon } from "../components/Icon.js";
 import { AiChatBubble } from "../components/AiChatBubble.js";
+import { LanguageToggle, useI18n } from "../lib/i18n.js";
 
 type Availability = "idle" | "checking" | "available" | "taken";
 
-function passwordRules(password: string) {
+function passwordRules(password: string, language: "id" | "en" = "id") {
   return [
-    { label: "12+ karakter", valid: password.length >= 12 },
-    { label: "Huruf kecil", valid: /[a-z]/.test(password) },
-    { label: "Huruf besar", valid: /[A-Z]/.test(password) },
-    { label: "Angka", valid: /\d/.test(password) },
-    { label: "Simbol", valid: /[^A-Za-z0-9\s]/.test(password) },
+    { label: language === "id" ? "12+ karakter" : "12+ characters", valid: password.length >= 12 },
+    { label: language === "id" ? "Huruf kecil" : "Lowercase", valid: /[a-z]/.test(password) },
+    { label: language === "id" ? "Huruf besar" : "Uppercase", valid: /[A-Z]/.test(password) },
+    { label: language === "id" ? "Angka" : "Number", valid: /\d/.test(password) },
+    { label: language === "id" ? "Simbol" : "Symbol", valid: /[^A-Za-z0-9\s]/.test(password) },
   ];
 }
 
@@ -29,7 +30,8 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
   const [usernameState, setUsernameState] = useState<Availability>("idle");
   const [emailState, setEmailState] = useState<Availability>("idle");
   const [recoveryStep, setRecoveryStep] = useState<0 | 1 | 2 | 3>(0);
-  const rules = passwordRules(password);
+  const { t, language } = useI18n();
+  const rules = passwordRules(password, language);
   const strongPassword = rules.every((rule) => rule.valid);
 
   useEffect(() => {
@@ -211,21 +213,20 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
         <div className="mt-[12vh] max-w-2xl">
           <span className="badge badge-accent badge-outline gap-2 text-xs">
             <span className="status status-success size-2" />
-            Tetap responsif, tetap jadi kamu
+            {t("stayResponsive")}
           </span>
           <h1 className="mt-6 text-5xl font-semibold leading-[1.05] tracking-[-0.04em] xl:text-6xl">
-            Pesan tetap terjaga saat kamu sedang tidak di tempat.
+            {t("authHero")}
           </h1>
           <p className="mt-6 max-w-xl text-base leading-7 text-neutral-content/60">
-            Hubungkan WhatsApp, atur gaya balasan, lalu aktifkan bantuan AI hanya
-            untuk percakapan yang memang kamu inginkan.
+            {t("authHeroDesc")}
           </p>
         </div>
 
         <div className="card mt-12 max-w-2xl border border-white/10 bg-white/5 shadow-none" aria-hidden="true">
           <div className="card-body gap-4 p-5">
           <div className="flex items-center justify-between border-b border-white/10 pb-3 text-[10px] font-semibold uppercase tracking-widest text-neutral-content/55">
-            <span>Takeover aktif</span>
+            <span>{t("takeoverPreview")}</span>
             <span className="flex items-center gap-2 text-success"><i className="status status-success size-2" /> Live</span>
           </div>
           <AiChatBubble
@@ -233,26 +234,27 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
             time="10:42"
           />
           <div className="stats stats-horizontal border border-white/10 bg-transparent shadow-none">
-            <div className="stat p-4"><span className="stat-title text-neutral-content/35">Chat aktif</span><strong className="stat-value text-xl text-neutral-content">18</strong></div>
-            <div className="stat p-4"><span className="stat-title text-neutral-content/35">Mode manual</span><strong className="stat-value text-xl text-neutral-content">03</strong></div>
-            <div className="stat p-4"><span className="stat-title text-neutral-content/35">Perangkat</span><strong className="stat-value text-lg text-neutral-content">Online</strong></div>
+            <div className="stat p-4"><span className="stat-title text-neutral-content/35">{t("activeChats")}</span><strong className="stat-value text-xl text-neutral-content">18</strong></div>
+            <div className="stat p-4"><span className="stat-title text-neutral-content/35">{t("manualMode")}</span><strong className="stat-value text-xl text-neutral-content">03</strong></div>
+            <div className="stat p-4"><span className="stat-title text-neutral-content/35">{t("device")}</span><strong className="stat-value text-lg text-neutral-content">Online</strong></div>
           </div>
           </div>
         </div>
 
         <div className="mt-auto flex flex-wrap gap-x-6 gap-y-3 pt-12 text-xs text-neutral-content/45">
-          <span className="flex items-center gap-2"><Icon name="check" className="size-4 text-success" /> QR langsung dari dashboard</span>
-          <span className="flex items-center gap-2"><Icon name="key" className="size-4 text-success" /> API key tetap milikmu</span>
-          <span className="flex items-center gap-2"><Icon name="chat" className="size-4 text-success" /> Kontrol per percakapan</span>
+          <span className="flex items-center gap-2"><Icon name="check" className="size-4 text-success" /> {t("qrFeature")}</span>
+          <span className="flex items-center gap-2"><Icon name="key" className="size-4 text-success" /> {t("keyFeature")}</span>
+          <span className="flex items-center gap-2"><Icon name="chat" className="size-4 text-success" /> {t("controlFeature")}</span>
         </div>
       </section>
 
       <section className="flex min-h-screen flex-col bg-base-100 px-6 py-7 sm:px-10 lg:px-12 xl:px-20">
-        <div className="lg:hidden">
+        <div className="flex items-center justify-between">
           <a className="flex items-center gap-3" href="/">
             <span className="grid size-10 place-items-center rounded-xl bg-accent font-black text-accent-content">W</span>
             <div><strong className="block">Wabot</strong><span className="block text-[10px] text-base-content/45">Human-first assistant</span></div>
           </a>
+          <LanguageToggle compact />
         </div>
 
         <div className="mx-auto my-auto w-full max-w-md py-12 lg:py-8">
@@ -262,20 +264,21 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                 <Icon name={recoveryStep === 3 ? "check" : "key"} />
               </div>
               <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">
-                Pemulihan akun
+                {t("recovery")}
               </p>
               <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
                 {recoveryStep === 1
-                  ? "Lupa password?"
+                  ? t("forgotTitle")
                   : recoveryStep === 2
-                    ? "Buat password baru"
-                    : "Password berhasil diubah"}
+                    ? t("createNewPassword")
+                    : t("passwordChanged")}
               </h2>
               {recoveryStep === 1 && (
                 <>
                   <p className="mt-3 text-sm leading-6 text-base-content/55">
-                    Masukkan email akun. Jika terdaftar, kami akan mengirim kode
-                    reset 6 digit.
+                    {language === "id"
+                      ? "Masukkan email akun. Jika terdaftar, kami akan mengirim kode reset 6 digit."
+                      : "Enter your account email. If it is registered, we will send a 6-digit reset code."}
                   </p>
                   <form className="mt-8 flex flex-col gap-4" onSubmit={requestPasswordReset}>
                     <label className="form-control gap-1.5">
@@ -293,7 +296,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                     </label>
                     {error && <div role="alert" className="alert alert-error text-sm">{error}</div>}
                     <button className="btn btn-accent mt-2 w-full" disabled={busy}>
-                      {busy ? "Mengirim..." : "Kirim kode reset"}
+                      {busy ? "..." : language === "id" ? "Kirim kode reset" : "Send reset code"}
                     </button>
                   </form>
                 </>
@@ -301,13 +304,13 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
               {recoveryStep === 2 && (
                 <>
                   <p className="mt-3 text-sm leading-6 text-base-content/55">
-                    Masukkan kode yang dikirim ke{" "}
+                    {language === "id" ? "Masukkan kode yang dikirim ke" : "Enter the code sent to"}{" "}
                     <strong className="font-mono text-xs text-base-content">{email}</strong>{" "}
-                    dan password baru.
+                    {language === "id" ? "dan password baru." : "and your new password."}
                   </p>
                   <form className="mt-8 flex flex-col gap-4" onSubmit={resetPassword}>
                     <label className="form-control gap-1.5">
-                      <span className="label-text font-semibold">Kode reset</span>
+                      <span className="label-text font-semibold">{t("resetCode")}</span>
                       <input
                         className="input input-bordered w-full text-center font-mono text-xl tracking-[0.45em]"
                         value={code}
@@ -323,7 +326,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                       />
                     </label>
                     <div className="form-control gap-1.5">
-                      <span className="label-text font-semibold">Password baru</span>
+                      <span className="label-text font-semibold">{t("newPassword")}</span>
                       <input
                         className={`input input-bordered w-full ${password && !strongPassword ? "input-error" : strongPassword ? "input-success" : ""}`}
                         value={password}
@@ -333,7 +336,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                         minLength={12}
                         maxLength={256}
                         required
-                        placeholder="Minimal 12 karakter kuat"
+                        placeholder={language === "id" ? "Minimal 12 karakter kuat" : "At least 12 strong characters"}
                       />
                       <progress
                         className={`progress h-1 w-full ${strongPassword ? "progress-success" : password ? "progress-warning" : ""}`}
@@ -350,7 +353,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                     </div>
                     {error && <div role="alert" className="alert alert-error text-sm">{error}</div>}
                     <button className="btn btn-accent mt-2 w-full" disabled={busy || !strongPassword || code.length !== 6}>
-                      {busy ? "Memproses..." : "Reset password"}
+                      {busy ? "..." : t("resetPassword")}
                     </button>
                   </form>
                   <button
@@ -366,8 +369,9 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
               {recoveryStep === 3 && (
                 <>
                   <p className="mt-3 text-sm leading-6 text-base-content/55">
-                    Semua sesi lama telah keluar. Kamu bisa masuk dengan password
-                    baru.
+                    {language === "id"
+                      ? "Semua sesi lama telah keluar. Kamu bisa masuk dengan password baru."
+                      : "All previous sessions have been signed out. You can sign in with the new password."}
                   </p>
                   <button
                     className="btn btn-accent mt-8 w-full"
@@ -377,7 +381,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                       setError("");
                     }}
                   >
-                    Kembali ke halaman masuk
+                    {language === "id" ? "Kembali ke halaman masuk" : "Back to sign in"}
                   </button>
                 </>
               )}
@@ -392,7 +396,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                     setPassword("");
                   }}
                 >
-                  Kembali ke login
+                  {t("backToLogin")}
                 </button>
               )}
             </>
@@ -456,31 +460,31 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
             <>
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">
-                  {mode === "login" ? "Selamat datang kembali" : "Buat workspace"}
+                  {mode === "login" ? t("welcomeBack") : t("createWorkspace")}
                 </p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">{mode === "login" ? "Masuk ke akunmu" : "Mulai dari sini"}</h2>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">{mode === "login" ? t("signInTitle") : t("registerTitle")}</h2>
                 <span className="mt-3 block text-sm leading-6 text-base-content/55">
                   {mode === "login"
-                    ? "Kelola percakapan dan perangkat WhatsApp dari satu tempat."
-                    : "Buat akun untuk menghubungkan WhatsApp dan menyiapkan AI."}
+                    ? t("signInDesc")
+                    : t("registerDesc")}
                 </span>
               </div>
 
               <div className="tabs tabs-box mt-8 grid grid-cols-2 bg-base-200" role="tablist">
-                <button role="tab" className={`tab ${mode === "login" ? "tab-active bg-accent! text-accent-content!" : ""}`} onClick={() => setMode("login")}>Masuk</button>
-                <button role="tab" className={`tab ${mode === "register" ? "tab-active bg-accent! text-accent-content!" : ""}`} onClick={() => setMode("register")}>Daftar</button>
+                <button role="tab" className={`tab ${mode === "login" ? "tab-active bg-accent! text-accent-content!" : ""}`} onClick={() => setMode("login")}>{t("signIn")}</button>
+                <button role="tab" className={`tab ${mode === "register" ? "tab-active bg-accent! text-accent-content!" : ""}`} onClick={() => setMode("register")}>{t("register")}</button>
               </div>
 
               <a className="btn btn-outline mt-5 w-full font-medium" href="/api/auth/google">
                 <span className="text-base font-black text-info">G</span>
-                Lanjutkan dengan Google
+                {t("continueGoogle")}
               </a>
-              <div className="divider text-[10px] uppercase tracking-widest text-base-content/35">atau gunakan email</div>
+              <div className="divider text-[10px] uppercase tracking-widest text-base-content/35">{t("orEmail")}</div>
 
               <form className="flex flex-col gap-4" onSubmit={submit}>
                 {mode === "register" && (
                   <div className="form-control gap-1.5">
-                    <label className="label-text font-semibold" htmlFor="display-name">Username</label>
+                    <label className="label-text font-semibold" htmlFor="display-name">{t("username")}</label>
                     <div className={`input input-bordered flex w-full items-center gap-2 ${
                       usernameState === "taken" ? "input-error" : usernameState === "available" ? "input-success" : ""
                     }`}>
@@ -494,7 +498,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                         maxLength={80}
                         required
                         autoComplete="username"
-                        placeholder="Nama unik kamu"
+                        placeholder={t("uniqueUsername")}
                       />
                       {usernameState === "checking" && <span className="loading loading-spinner loading-xs" />}
                       {usernameState === "available" && <Icon name="check" className="size-4 text-success" />}
@@ -505,15 +509,17 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                       "text-base-content/40"
                     }`}>
                       {usernameState === "taken"
-                        ? "Username sudah digunakan. Coba nama lain."
+                        ? (language === "id" ? "Username sudah digunakan. Coba nama lain." : "Username is already taken. Try another.")
                         : usernameState === "available"
-                          ? "Username tersedia."
-                          : "Username harus unik. Spasi di awal/akhir dan huruf besar tidak dibedakan."}
+                          ? (language === "id" ? "Username tersedia." : "Username is available.")
+                          : (language === "id"
+                            ? "Username harus unik. Spasi di awal/akhir dan huruf besar tidak dibedakan."
+                            : "Username must be unique. Leading/trailing spaces and letter case are ignored.")}
                     </small>
                   </div>
                 )}
                 <div className="form-control gap-1.5">
-                  <label className="label-text font-semibold" htmlFor="email">Email</label>
+                  <label className="label-text font-semibold" htmlFor="email">{t("email")}</label>
                   <div className={`input input-bordered flex w-full items-center gap-2 ${
                     mode === "register" && emailState === "taken"
                       ? "input-error"
@@ -542,15 +548,17 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                       "text-base-content/40"
                     }`}>
                       {emailState === "taken"
-                        ? "Email sudah terdaftar. Gunakan email lain atau masuk."
+                        ? (language === "id" ? "Email sudah terdaftar. Gunakan email lain atau masuk." : "Email is already registered. Use another email or sign in.")
                         : emailState === "available"
-                          ? "Email tersedia."
-                          : "Kami akan mengirim kode verifikasi 6 digit ke email ini."}
+                          ? (language === "id" ? "Email tersedia." : "Email is available.")
+                          : (language === "id"
+                            ? "Kami akan mengirim kode verifikasi 6 digit ke email ini."
+                            : "We will send a 6-digit verification code to this email.")}
                     </small>
                   )}
                 </div>
                 <div className="form-control gap-1.5">
-                  <label className="label-text font-semibold" htmlFor="password">Password</label>
+                  <label className="label-text font-semibold" htmlFor="password">{t("password")}</label>
                   <input
                     id="password"
                     className={`input input-bordered w-full ${mode === "register" && password && !strongPassword ? "input-error" : mode === "register" && strongPassword ? "input-success" : ""}`}
@@ -574,7 +582,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                         setError("");
                       }}
                     >
-                      Lupa password?
+                      {t("forgotPassword")}
                     </button>
                   )}
                   {mode === "register" && (
@@ -606,21 +614,20 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
                         !strongPassword))
                   }
                 >
-                  <span>{busy ? "Memproses..." : mode === "login" ? "Masuk ke workspace" : "Kirim kode verifikasi"}</span>
+                  <span>{busy ? "..." : mode === "login" ? t("signInTitle") : t("sendVerification")}</span>
                   {!busy && <Icon name="arrow" className="size-4" />}
                 </button>
               </form>
 
               <p className="mx-2 mt-6 text-center text-[10px] leading-5 text-base-content/35">
-                Dengan melanjutkan, kamu tetap memegang kontrol penuh atas data dan
-                percakapan di workspace.
+                {t("authPrivacy")}
               </p>
             </>
           )}
         </div>
         <div className="flex items-center justify-between text-[10px] text-base-content/40">
           <span>© 2026 Wabot</span>
-          <a className="link-hover" href="mailto:support@xixugi.io">Butuh bantuan?</a>
+          <a className="link-hover" href="mailto:support@xixugi.io">{t("needHelp")}</a>
         </div>
       </section>
     </div>

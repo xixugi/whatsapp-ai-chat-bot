@@ -1,13 +1,7 @@
 import { QrCode, Smartphone } from "lucide-react";
+import { useI18n } from "../lib/i18n.js";
 
 export type WhatsAppState = "disconnected" | "pairing" | "connecting" | "connected";
-
-const labels: Record<WhatsAppState, string> = {
-  disconnected: "Belum terhubung",
-  pairing: "Scan QR",
-  connecting: "Menghubungkan",
-  connected: "WhatsApp terhubung",
-};
 
 export function WhatsAppStatus({
   status,
@@ -18,6 +12,13 @@ export function WhatsAppStatus({
 }) {
   const connected = status === "connected";
   const pairing = status === "pairing";
+  const { t } = useI18n();
+  const labels: Record<WhatsAppState, string> = {
+    disconnected: t("disconnected"),
+    pairing: "QR",
+    connecting: t("connecting").replace("...", ""),
+    connected: t("waConnected"),
+  };
 
   return (
     <div

@@ -19,6 +19,7 @@ import {
 import { api } from "../api.js";
 import { messageOf } from "../lib/format.js";
 import type { AdminDashboard, AdminUser } from "../types.js";
+import { useI18n } from "../lib/i18n.js";
 
 type UserAction = "suspend" | "activate" | "pause-ai" | "revoke-sessions";
 
@@ -45,6 +46,7 @@ function humanAction(action: string) {
 }
 
 export function AdminPage({ currentUserId }: { currentUserId: string }) {
+  const { t, language } = useI18n();
   const [data, setData] = useState<AdminDashboard | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "suspended">("all");
@@ -146,7 +148,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       <div className="flex flex-col justify-between gap-5 xl:flex-row xl:items-end">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">
-            Kontrol aplikasi
+            {t("adminControl")}
           </p>
           <h2 className="mt-2 text-3xl font-semibold leading-tight tracking-tight xl:text-4xl">
             Super Admin
@@ -155,11 +157,11 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
         <div className="flex items-center gap-3">
           <span className="badge badge-success badge-soft gap-2">
             <span className="status status-success size-2" />
-            Semua sistem operasional
+            {t("operational")}
           </span>
           <button className="btn btn-ghost btn-sm" onClick={() => void load()}>
             <RefreshCw className="size-4" />
-            Refresh
+            {t("refresh")}
           </button>
         </div>
       </div>
@@ -167,7 +169,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       {error && <div role="alert" className="alert alert-error">{error}</div>}
 
       <div className="stats stats-vertical w-full border border-base-300 bg-base-100 shadow-xs md:stats-horizontal">
-        <Metric icon={Users} label="Total pengguna" value={overview.users} note={`${overview.suspendedUsers} ditangguhkan`} />
+        <Metric icon={Users} label={t("totalUsers")} value={overview.users} note={`${overview.suspendedUsers} suspended`} />
         <Metric icon={Smartphone} label="WhatsApp aktif" value={overview.connectedWhatsApp} note={`${overview.activeWorkers} worker aktif`} />
         <Metric icon={Bot} label="AI aktif" value={overview.aiEnabledUsers} note={`${overview.aiMessages24h} balasan / 24j`} />
         <Metric icon={MessageCircleMore} label="Pesan / 24 jam" value={overview.messages24h} note={`${overview.messages7d} dalam 7 hari`} />
@@ -179,7 +181,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-accent">Traffic</p>
-                <h3 className="mt-1 font-semibold">Pesan per jam</h3>
+                <h3 className="mt-1 font-semibold">{t("traffic")}</h3>
               </div>
               <span className="font-mono text-[10px] text-base-content/40">24 jam terakhir</span>
             </div>
@@ -213,7 +215,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
               </span>
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-accent">Runtime</p>
-                <h3 className="mt-1 font-semibold">Status server</h3>
+                <h3 className="mt-1 font-semibold">{t("serverStatus")}</h3>
               </div>
             </div>
             <div className="mt-5 grid grid-cols-2 gap-3">
@@ -233,7 +235,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-accent">Pengguna</p>
-              <h3 className="mt-1 text-lg font-semibold">Manajemen akun</h3>
+              <h3 className="mt-1 text-lg font-semibold">{t("userManagement")}</h3>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <label className="input input-bordered input-sm flex items-center gap-2">
@@ -242,13 +244,13 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                   className="w-full bg-transparent outline-none"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Cari nama atau email"
+                  placeholder={t("searchUsers")}
                 />
               </label>
               <select className="select select-bordered select-sm" value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
-                <option value="all">Semua akun</option>
-                <option value="active">Aktif</option>
-                <option value="suspended">Ditangguhkan</option>
+                <option value="all">{t("allAccounts")}</option>
+                <option value="active">{t("activeAccounts")}</option>
+                <option value="suspended">{t("suspendedAccounts")}</option>
               </select>
             </div>
           </div>
@@ -343,7 +345,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
             <span className="grid size-9 place-items-center rounded-box bg-accent/10 text-accent"><Activity className="size-4" /></span>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-accent">Audit trail</p>
-              <h3 className="mt-1 font-semibold">Aktivitas terbaru</h3>
+              <h3 className="mt-1 font-semibold">{t("recentAudit")}</h3>
             </div>
           </div>
           <div className="max-h-96 overflow-auto rounded-box border border-base-300">

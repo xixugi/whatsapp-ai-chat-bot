@@ -3,6 +3,7 @@ import { api, put } from "../api.js";
 import { Icon } from "../components/Icon.js";
 import { SectionTitle } from "../components/SectionTitle.js";
 import { WebhookLogPanel } from "../components/WebhookLogPanel.js";
+import { useI18n } from "../lib/i18n.js";
 
 const personaTemplate = `Kamu adalah asisten WhatsApp milik [NAMA KAMU].
 
@@ -41,6 +42,7 @@ export function SettingsPage({
   const [debounce, setDebounce] = useState(settings.messageDebounceMs);
   const [allowedJids, setAllowedJids] = useState(settings.allowedJids.join(", "));
   const [busy, setBusy] = useState(false);
+  const { t } = useI18n();
 
   useEffect(() => {
     setModel(settings.geminiModel);
@@ -69,7 +71,7 @@ export function SettingsPage({
               .map((jid) => jid.trim())
               .filter(Boolean),
           }),
-        "Pengaturan tersimpan aman.",
+        t("settingsSaved"),
       );
       setApiKey("");
     } finally {
@@ -81,12 +83,11 @@ export function SettingsPage({
     <section className="flex flex-col gap-6">
       <div className="flex flex-col justify-between gap-5 xl:flex-row xl:items-end xl:gap-12">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">Konfigurasi workspace</p>
-          <h2 className="mt-2 max-w-2xl text-3xl font-semibold leading-tight tracking-tight xl:text-4xl">Atur AI sesuai cara kamu berkomunikasi.</h2>
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">{t("settingsEyebrow")}</p>
+          <h2 className="mt-2 max-w-2xl text-3xl font-semibold leading-tight tracking-tight xl:text-4xl">{t("settingsTitle")}</h2>
         </div>
         <p className="max-w-sm text-xs leading-6 text-base-content/55">
-          Kunci API disimpan terenkripsi. Perubahan hanya berlaku untuk workspace
-          ini.
+          {t("settingsDesc")}
         </p>
       </div>
 
@@ -95,11 +96,11 @@ export function SettingsPage({
           <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
         <SectionTitle
           eyebrow="Model & persona"
-          title="Konfigurasi AI"
+          title={t("aiConfig")}
           action={
             <span className={`badge gap-2 border text-[10px] font-semibold ${settings.geminiKeyConfigured ? "badge-success badge-soft" : "badge-ghost border-base-300"}`}>
               <i className={`status size-2 ${settings.geminiKeyConfigured ? "status-success" : "status-neutral"}`} />
-              {settings.geminiKeyConfigured ? "Key tersimpan" : "Key belum diisi"}
+              {settings.geminiKeyConfigured ? t("keySaved") : t("keyMissing")}
             </span>
           }
         />
@@ -114,27 +115,26 @@ export function SettingsPage({
                 target="_blank"
                 rel="noreferrer"
               >
-                Buat API key ↗
+                {t("createApiKey")} ↗
               </a>
             </div>
             <div className="input input-bordered flex w-full items-center gap-2">
               <Icon name="key" className="size-4 text-base-content/40" />
               <input id="gemini-api-key" className="min-w-0 flex-1 bg-transparent font-mono text-xs outline-none" value={apiKey} onChange={(event) => setApiKey(event.target.value)} type="password" placeholder={settings.geminiKeyConfigured ? "Key sudah tersimpan" : "AIza..."} autoComplete="off" />
             </div>
-            <small className="text-[9px] leading-4 text-base-content/40">Kosongkan bila tidak ingin mengubah key.</small>
+            <small className="text-[9px] leading-4 text-base-content/40">{t("leaveBlank")}</small>
           </div>
           <label className="form-control gap-1.5">
-            <span className="label-text font-semibold">Model Gemini</span>
+            <span className="label-text font-semibold">{t("model")}</span>
             <input className="input input-bordered w-full" value={model} onChange={(event) => setModel(event.target.value)} />
             <small className="text-[9px] leading-4 text-base-content/40">
-              Pilih model yang tersedia di project Google AI Studio. Untuk percakapan
-              ringan, gunakan model Flash agar respons lebih cepat dan hemat.
+              {t("modelHelp")}
             </small>
           </label>
           <div className="alert bg-accent/5 text-base-content md:col-span-2">
             <Icon name="key" className="size-4 shrink-0 text-accent" />
             <div className="text-[11px] leading-5">
-              <strong className="block text-xs">Cara mendapatkan Gemini API key</strong>
+              <strong className="block text-xs">{t("getApiKey")}</strong>
               <ol className="ml-4 mt-1 list-decimal text-base-content/55">
                 <li>Buka Google AI Studio dan login dengan akun Google.</li>
                 <li>Pilih <strong>Create API key</strong> lalu pilih atau buat Google Cloud project.</li>
@@ -145,16 +145,16 @@ export function SettingsPage({
           </div>
           <label className="form-control gap-1.5 md:col-span-2">
             <span className="label-text flex items-center justify-between font-semibold">
-              Persona tambahan
+              {t("persona")}
               <button
                 className="btn btn-ghost btn-xs text-accent"
                 type="button"
                 onClick={() => setPrompt(personaTemplate)}
               >
-                Pakai template
+                {t("useTemplate")}
               </button>
             </span>
-            <textarea className="textarea textarea-bordered min-h-40 w-full leading-6" rows={7} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Jelaskan gaya bahasa, batasan, dan konteks yang perlu dipahami AI..." />
+            <textarea className="textarea textarea-bordered min-h-40 w-full leading-6" rows={7} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={t("personaPlaceholder")} />
             <div className="rounded-box border border-base-300 bg-base-200/40 p-3 text-[10px] leading-5 text-base-content/45">
               <strong className="block text-[11px] text-base-content/70">Susun persona dengan 4 bagian</strong>
               <span className="mt-1 block"><b className="text-accent">Peran</b> — siapa asisten ini dan tugas utamanya.</span>
@@ -167,7 +167,7 @@ export function SettingsPage({
           </article>
 
           <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
-            <SectionTitle eyebrow="Batas interaksi" title="Aturan percakapan" />
+            <SectionTitle eyebrow="Limits" title={t("rules")} />
             <div className="mt-7 grid gap-5 md:grid-cols-2">
               <label className="form-control gap-1.5">
                 <span className="label-text font-semibold">Debounce pesan</span>
@@ -188,13 +188,13 @@ export function SettingsPage({
 
         <aside className="xl:sticky xl:top-24">
           <article className="card card-border bg-base-100 p-5 pb-3 shadow-xs sm:p-6 sm:pb-3">
-            <SectionTitle eyebrow="Perilaku" title="Kontrol otomatis" />
+            <SectionTitle eyebrow={t("behavior")} title={t("autoControls")} />
             <label className="label mt-5 cursor-pointer items-start justify-between gap-4 border-t border-base-200 px-0 py-5">
-              <span className="label-text max-w-60"><strong className="block text-xs">Pause saat aku membalas</strong><small className="mt-1 block text-[9px] leading-4 text-base-content/45">AI berhenti untuk chat tersebut setelah balasan manual.</small></span>
+              <span className="label-text max-w-60"><strong className="block text-xs">{t("pauseOnReply")}</strong><small className="mt-1 block text-[9px] leading-4 text-base-content/45">{t("pauseOnReplyHelp")}</small></span>
               <input className="toggle toggle-accent" type="checkbox" checked={autoPause} onChange={(event) => setAutoPause(event.target.checked)} />
             </label>
             <label className="label cursor-pointer items-start justify-between gap-4 border-t border-base-200 px-0 py-5">
-              <span className="label-text max-w-60"><strong className="block text-xs">Izinkan balasan grup</strong><small className="mt-1 block text-[9px] leading-4 text-base-content/45">Nonaktif secara default untuk mencegah balasan tak disengaja.</small></span>
+              <span className="label-text max-w-60"><strong className="block text-xs">{t("allowGroupReplies")}</strong><small className="mt-1 block text-[9px] leading-4 text-base-content/45">{t("allowGroupRepliesHelp")}</small></span>
               <input className="toggle toggle-accent" type="checkbox" checked={allowGroups} onChange={(event) => setAllowGroups(event.target.checked)} />
             </label>
           </article>
@@ -208,16 +208,16 @@ export function SettingsPage({
                   if (confirm("Hapus Gemini API key dari akun ini?")) {
                     void run(
                       () => api<Snapshot>("/api/settings/api-key", { method: "DELETE" }),
-                      "API key dihapus dari akun.",
+                      t("apiKeyDeleted"),
                     );
                   }
                 }}
               >
-                Hapus API key
+                {t("deleteApiKey")}
               </button>
             )}
             <button className="btn btn-accent sm:ml-auto" disabled={busy}>
-              <span>{busy ? "Menyimpan..." : "Simpan perubahan"}</span>
+              <span>{busy ? t("saving") : t("saveChanges")}</span>
               {!busy && <Icon name="check" className="size-4" />}
             </button>
           </div>

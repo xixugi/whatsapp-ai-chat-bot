@@ -5,16 +5,18 @@ import { ConversationsPage } from "./pages/ConversationsPage.js";
 import { OverviewPage } from "./pages/OverviewPage.js";
 import { SettingsPage } from "./pages/SettingsPage.js";
 import { AdminPage } from "./pages/AdminPage.js";
+import { useI18n } from "./lib/i18n.js";
 
 export function App() {
   const dashboard = useDashboard();
+  const { t } = useI18n();
 
   if (dashboard.view === "loading") {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-base-200 text-base-content/50">
         <span className="grid size-12 place-items-center rounded-xl bg-accent text-xl font-black text-accent-content">W</span>
         <span className="loading loading-dots loading-sm text-accent" />
-        <p className="text-xs">Menyiapkan workspace</p>
+        <p className="text-xs">{t("loading")}</p>
       </div>
     );
   }
