@@ -4,6 +4,7 @@ import {
   detectReplyLanguage,
 } from "../src/gemini-client.js";
 import type { ConversationMessage } from "../src/types.js";
+import { ConversationTaskQueue, reconnectDelay } from "../src/tenant-worker.js";
 
 describe("reply language detection", () => {
   test("detects current Indonesian informal messages", () => {
@@ -62,5 +63,39 @@ describe("Gemini conversation context", () => {
         parts: [{ text: "Balasan lama\n\nBalasan pemilik" }],
       },
     ]);
+  });
+});
+
+describe("tenant worker reliability", () => {
+  test("serializes tasks per conversation and runs a queued refresh", async () => {
+    const queue = new ConversationTaskQueue();
+    const order: string[] = [];
+    let releaseFirst!: () => void;
+    const firstBlocked = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const first = queue.run("chat-a", async () => {
+      order.push("start-first");
+      await firstBlocked;
+      order.push("end-first");
+    });
+    await queue.run("chat-a", async () => {
+      order.push("queued");
+    });
+    await queue.run("chat-b", async () => {
+      order.push("other-chat");
+    });
+
+    expect(order).toEqual(["start-first", "other-chat"]);
+    releaseFirst();
+    await first;
+    expect(order).toEqual(["start-first", "other-chat", "end-first", "queued"]);
+  });
+
+  test("uses exponential reconnect delay with a capped jittered value", () => {
+    expect(reconnectDelay(1, 0)).toBe(2_250);
+    expect(reconnectDelay(2, 0.5)).toBe(6_000);
+    expect(reconnectDelay(20, 1)).toBe(375_000);
   });
 });

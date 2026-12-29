@@ -18,12 +18,38 @@ import type { WhatsAppRuntime } from "./tenant-types.js";
 
 const sentMessageIds = new Set<string>();
 
+export class ConversationTaskQueue {
+  private readonly active = new Set<string>();
+  private readonly queued = new Map<string, () => Promise<void>>();
+
+  async run(jid: string, task: () => Promise<void>) {
+    if (this.active.has(jid)) {
+      this.queued.set(jid, task);
+      return;
+    }
+
+    this.active.add(jid);
+    let nextTask: (() => Promise<void>) | undefined = task;
+    try {
+      while (nextTask) {
+        await nextTask();
+        nextTask = this.queued.get(jid);
+        this.queued.delete(jid);
+      }
+    } finally {
+      this.active.delete(jid);
+      this.queued.delete(jid);
+    }
+  }
+}
+
 export class TenantWorker {
   private socket?: WASocket;
   private reconnectTimer?: ReturnType<typeof setTimeout>;
+  private reconnectAttempts = 0;
   private stopped = false;
   private intentionalLogout = false;
-  private readonly pending = new Map<string, string[]>();
+  private readonly replyQueue = new ConversationTaskQueue();
   private readonly debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private runtime: WhatsAppRuntime = {
     status: "disconnected",
@@ -48,8 +74,9 @@ export class TenantWorker {
 
   async stop() {
     this.stopped = true;
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.clearReconnect();
     for (const timer of this.debounceTimers.values()) clearTimeout(timer);
+    this.debounceTimers.clear();
     this.socket?.end(new Error("Worker stopped"));
     this.socket = undefined;
     await this.setRuntime({ status: "disconnected", pairingQr: null });
@@ -74,6 +101,9 @@ export class TenantWorker {
   }
 
   private async connect() {
+    if (this.stopped) return;
+    this.clearReconnect();
+    await this.setRuntime({ status: "connecting", lastError: null });
     const authDirectory = path.join(
       this.config.WHATSAPP_AUTH_DIR,
       this.userId,
@@ -107,6 +137,7 @@ export class TenantWorker {
         });
       }
       if (update.connection === "open") {
+        this.reconnectAttempts = 0;
         await this.setRuntime({
           status: "connected",
           pairingQr: null,
@@ -123,6 +154,7 @@ export class TenantWorker {
         const reconnect = statusCode !== DisconnectReason.loggedOut;
         const expectedLogout =
           this.intentionalLogout || this.stopped || statusCode === DisconnectReason.loggedOut;
+        const isCurrentSocket = this.socket === socket;
         await this.setRuntime({
           status: "disconnected",
           pairingQr: null,
@@ -130,12 +162,9 @@ export class TenantWorker {
             ? null
             : update.lastDisconnect?.error?.message ?? null,
         });
-        this.socket = undefined;
-        if (reconnect && !expectedLogout) {
-          this.reconnectTimer = setTimeout(
-            () => void this.connect().catch((error) => this.logWorkerError(error)),
-            3_000,
-          );
+        if (isCurrentSocket) this.socket = undefined;
+        if (isCurrentSocket && reconnect && !expectedLogout) {
+          this.scheduleReconnect();
         }
       }
     });
@@ -206,21 +235,20 @@ export class TenantWorker {
     this.emitRuntime();
     if (!(await this.repository.canAiReply(this.userId, jid))) return;
 
-    const queued = this.pending.get(jid) ?? [];
-    queued.push(text);
-    this.pending.set(jid, queued);
     const existing = this.debounceTimers.get(jid);
     if (existing) clearTimeout(existing);
     this.debounceTimers.set(
       jid,
       setTimeout(
         () =>
-          void this.generateReply(jid).catch(async (error) => {
-            await this.setRuntime({
-              lastError: error instanceof Error ? error.message : String(error),
-            });
-            this.logWorkerError(error);
-          }),
+          void this.replyQueue.run(jid, () => this.generateReply(jid)).catch(
+            async (error) => {
+              await this.setRuntime({
+                lastError: error instanceof Error ? error.message : String(error),
+              });
+              this.logWorkerError(error);
+            },
+          ),
         settings.messageDebounceMs,
       ),
     );
@@ -228,7 +256,6 @@ export class TenantWorker {
 
   private async generateReply(jid: string) {
     this.debounceTimers.delete(jid);
-    this.pending.delete(jid);
     if (!(await this.repository.canAiReply(this.userId, jid))) return;
     if (!this.socket || this.runtime.status !== "connected") {
       throw new Error("WhatsApp is not connected");
@@ -326,6 +353,33 @@ export class TenantWorker {
     this.onUpdate(this.userId, this.getStatus());
   }
 
+  private scheduleReconnect() {
+    if (this.stopped || this.intentionalLogout || this.reconnectTimer) return;
+    const delay = reconnectDelay(++this.reconnectAttempts);
+    this.logger.warn(
+      { userId: this.userId, attempt: this.reconnectAttempts, delay },
+      "Scheduling WhatsApp reconnect",
+    );
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      void this.connect().catch(async (error) => {
+        await this.setRuntime({
+          status: "disconnected",
+          pairingQr: null,
+          lastError: error instanceof Error ? error.message : String(error),
+        });
+        this.logWorkerError(error);
+        this.scheduleReconnect();
+      });
+    }, delay);
+  }
+
+  private clearReconnect() {
+    if (!this.reconnectTimer) return;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
+  }
+
   private logWorkerError(error: unknown) {
     this.logger.error(
       {
@@ -396,6 +450,14 @@ export class TenantWorkerManager {
     await Promise.all([...this.workers.values()].map((worker) => worker.stop()));
     this.workers.clear();
   }
+}
+
+export function reconnectDelay(attempt: number, random = Math.random()) {
+  const exponentialDelay = Math.min(
+    3_000 * 2 ** Math.max(0, attempt - 1),
+    5 * 60_000,
+  );
+  return Math.round(exponentialDelay * (0.75 + random * 0.5));
 }
 
 function normalizeJid(value: string) {
