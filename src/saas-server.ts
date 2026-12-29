@@ -442,6 +442,45 @@ export class SaasServer {
       }
     });
 
+    app.delete("/api/admin/users/:userId", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const admin = this.assertAdmin(request);
+        const userId = z.string().uuid().parse(request.params.userId);
+        if (userId === admin.id) {
+          response.status(400).json({
+            error: "Super admin tidak dapat menghapus akunnya sendiri",
+          });
+          return;
+        }
+        const target = await this.repository.findUserById(userId);
+        if (!target) {
+          response.status(404).json({ error: "User tidak ditemukan" });
+          return;
+        }
+
+        await this.workerManager.logout(userId);
+        await rm(path.join(this.config.WHATSAPP_AUTH_DIR, userId), {
+          recursive: true,
+          force: true,
+        });
+        await this.repository.audit(
+          admin.id,
+          "admin_user_deleted",
+          {
+            targetUserId: target.id,
+            targetEmail: target.email,
+            targetDisplayName: target.displayName,
+          },
+          request.ip,
+        );
+        await this.repository.deleteUser(userId);
+        response.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    });
+
     app.use(express.static(path.resolve("dist/client")));
     app.use((_request, response) => {
       response.sendFile(path.resolve("dist/client/index.html"));

@@ -582,6 +582,14 @@ export class TenantRepository {
     await this.pool.query("DELETE FROM login_sessions WHERE user_id=$1", [userId]);
   }
 
+  async deleteUser(userId: string) {
+    const result = await this.pool.query(
+      "DELETE FROM users WHERE id=$1 RETURNING id",
+      [userId],
+    );
+    return Boolean(result.rows[0]);
+  }
+
   async getAdminTraffic() {
     const result = await this.pool.query<{
       hour: string;

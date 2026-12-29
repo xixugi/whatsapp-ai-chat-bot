@@ -11,6 +11,7 @@ import {
   Server,
   ShieldCheck,
   Smartphone,
+  Trash2,
   UserCheck,
   UserX,
   Users,
@@ -72,6 +73,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
     ) {
       return;
     }
+
     setBusyId(user.id);
     setError("");
     try {
@@ -79,6 +81,25 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
         method: "POST",
         body: JSON.stringify({ action }),
       });
+      await load();
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function deleteUser(user: AdminUser) {
+    if (user.id === currentUserId) return;
+    const confirmed = confirm(
+      `HAPUS PERMANEN akun ${user.displayName} (${user.email})?\n\nSemua percakapan, pesan, sesi, pengaturan, API key, dan data WhatsApp pengguna akan dihapus. Tindakan ini tidak dapat dibatalkan.`,
+    );
+    if (!confirmed) return;
+
+    setBusyId(user.id);
+    setError("");
+    try {
+      await api(`/api/admin/users/${user.id}`, { method: "DELETE" });
       await load();
     } catch (caught) {
       setError(messageOf(caught));
@@ -293,6 +314,16 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                           {user.isSuspended ? <UserCheck className="size-3.5" /> : <UserX className="size-3.5" />}
                           {user.isSuspended ? "Aktifkan" : "Suspend"}
                         </button>
+                        <div className="tooltip tooltip-error" data-tip={user.id === currentUserId ? "Akun super admin dilindungi" : "Hapus permanen"}>
+                          <button
+                            className="btn btn-ghost btn-square btn-xs text-error"
+                            disabled={busyId === user.id || user.id === currentUserId}
+                            onClick={() => void deleteUser(user)}
+                            aria-label={`Hapus akun ${user.displayName}`}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </td>
                   </tr>
