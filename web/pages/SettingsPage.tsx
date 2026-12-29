@@ -3,6 +3,27 @@ import { api, put } from "../api.js";
 import { Icon } from "../components/Icon.js";
 import { SectionTitle } from "../components/SectionTitle.js";
 import { WebhookLogPanel } from "../components/WebhookLogPanel.js";
+
+const personaTemplate = `Kamu adalah asisten WhatsApp milik [NAMA KAMU].
+
+Peran:
+- Bantu membalas percakapan sehari-hari saat pemilik sedang tidak aktif.
+- Jaga nada tetap [SANTAI / PROFESIONAL / RAMAH].
+
+Gaya bahasa:
+- Gunakan bahasa Indonesia yang singkat dan natural.
+- Hindari basa-basi panjang, jargon, emoji berlebihan, dan gaya formal yang kaku.
+- Panggil lawan bicara berdasarkan konteks, jangan selalu menyebut nama.
+
+Batasan:
+- Jangan mengaku sebagai manusia.
+- Jangan mengarang harga, jadwal, janji, atau informasi sensitif.
+- Jika informasi tidak cukup, katakan dengan jujur dan beri tahu pemilik akan menindaklanjuti.
+
+Informasi yang boleh dipakai:
+- [JAM AKTIF / LAYANAN / PRODUK / KONTAK PENTING]
+
+Jika pesan membutuhkan keputusan pemilik, minta nomor kontak atau balas bahwa pesan sudah diteruskan.`;
 import type { Snapshot, TenantSettings } from "../types.js";
 
 export function SettingsPage({
@@ -84,22 +105,63 @@ export function SettingsPage({
         />
 
         <div className="mt-7 grid gap-5 md:grid-cols-2">
-          <label className="form-control gap-1.5">
-            <span className="label-text font-semibold">Gemini API key</span>
-            <div className="input input-bordered flex items-center gap-2">
+          <div className="form-control gap-1.5">
+            <div className="flex w-full items-center justify-between gap-3">
+              <label className="label-text font-semibold" htmlFor="gemini-api-key">Gemini API key</label>
+              <a
+                className="ml-auto shrink-0 text-[10px] font-semibold text-accent hover:underline"
+                href="https://aistudio.google.com/app/apikey"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Buat API key ↗
+              </a>
+            </div>
+            <div className="input input-bordered flex w-full items-center gap-2">
               <Icon name="key" className="size-4 text-base-content/40" />
-              <input className="min-w-0 flex-1 bg-transparent font-mono text-xs outline-none" value={apiKey} onChange={(event) => setApiKey(event.target.value)} type="password" placeholder={settings.geminiKeyConfigured ? "Key sudah tersimpan" : "AIza..."} autoComplete="off" />
+              <input id="gemini-api-key" className="min-w-0 flex-1 bg-transparent font-mono text-xs outline-none" value={apiKey} onChange={(event) => setApiKey(event.target.value)} type="password" placeholder={settings.geminiKeyConfigured ? "Key sudah tersimpan" : "AIza..."} autoComplete="off" />
             </div>
             <small className="text-[9px] leading-4 text-base-content/40">Kosongkan bila tidak ingin mengubah key.</small>
-          </label>
+          </div>
           <label className="form-control gap-1.5">
             <span className="label-text font-semibold">Model Gemini</span>
             <input className="input input-bordered w-full" value={model} onChange={(event) => setModel(event.target.value)} />
+            <small className="text-[9px] leading-4 text-base-content/40">
+              Pilih model yang tersedia di project Google AI Studio. Untuk percakapan
+              ringan, gunakan model Flash agar respons lebih cepat dan hemat.
+            </small>
           </label>
+          <div className="alert bg-accent/5 text-base-content md:col-span-2">
+            <Icon name="key" className="size-4 shrink-0 text-accent" />
+            <div className="text-[11px] leading-5">
+              <strong className="block text-xs">Cara mendapatkan Gemini API key</strong>
+              <ol className="ml-4 mt-1 list-decimal text-base-content/55">
+                <li>Buka Google AI Studio dan login dengan akun Google.</li>
+                <li>Pilih <strong>Create API key</strong> lalu pilih atau buat Google Cloud project.</li>
+                <li>Salin key yang dimulai dengan <code className="font-mono text-accent">AIza</code>.</li>
+                <li>Tempel di kolom ini lalu simpan. Jangan publikasikan key atau kirim ke orang lain.</li>
+              </ol>
+            </div>
+          </div>
           <label className="form-control gap-1.5 md:col-span-2">
-            <span className="label-text font-semibold">Persona tambahan</span>
+            <span className="label-text flex items-center justify-between font-semibold">
+              Persona tambahan
+              <button
+                className="btn btn-ghost btn-xs text-accent"
+                type="button"
+                onClick={() => setPrompt(personaTemplate)}
+              >
+                Pakai template
+              </button>
+            </span>
             <textarea className="textarea textarea-bordered min-h-40 w-full leading-6" rows={7} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Jelaskan gaya bahasa, batasan, dan konteks yang perlu dipahami AI..." />
-            <small className="text-[9px] leading-4 text-base-content/40">Gunakan instruksi ringkas dan spesifik agar hasil tetap konsisten.</small>
+            <div className="rounded-box border border-base-300 bg-base-200/40 p-3 text-[10px] leading-5 text-base-content/45">
+              <strong className="block text-[11px] text-base-content/70">Susun persona dengan 4 bagian</strong>
+              <span className="mt-1 block"><b className="text-accent">Peran</b> — siapa asisten ini dan tugas utamanya.</span>
+              <span className="block"><b className="text-accent">Gaya bahasa</b> — santai/formal, singkat, bahasa, emoji, cara menyapa.</span>
+              <span className="block"><b className="text-accent">Batasan</b> — hal yang tidak boleh diklaim, dijanjikan, atau dibagikan.</span>
+              <span className="block"><b className="text-accent">Konteks bisnis</b> — jam aktif, layanan, harga, jadwal, dan info penting.</span>
+            </div>
           </label>
         </div>
           </article>
