@@ -7,7 +7,7 @@ import { StateStore } from "../src/state-store.js";
 const directories: string[] = [];
 
 async function createStore() {
-  const directory = await mkdtemp(path.join(tmpdir(), "websocketik-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "whatsapp-ai-chat-bot-"));
   directories.push(directory);
   const filePath = path.join(directory, "state.json");
   return { filePath, store: await StateStore.load(filePath, false) };

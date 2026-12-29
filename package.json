@@ -1,8 +1,8 @@
 {
-  "name": "websocketik",
+  "name": "whatsapp-ai-chat-bot",
   "version": "0.1.0",
   "private": true,
-  "description": "WhatsApp personal AI takeover with human-first controls",
+  "description": "Human-first WhatsApp AI chat bot with manual pause and resume controls",
   "type": "module",
   "license": "MIT",
   "scripts": {
