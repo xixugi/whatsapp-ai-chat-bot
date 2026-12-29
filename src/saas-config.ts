@@ -36,6 +36,9 @@ const schema = z.object({
   GOOGLE_REDIRECT_URI: z.string().url().optional(),
   WHATSAPP_AUTH_DIR: z.string().min(1).default("data/whatsapp-auth"),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().optional(),
 });
 
 export const saasConfig = schema.parse(process.env);

@@ -170,6 +170,42 @@ Settings activity and Super Admin audit trail show privacy-safe operational
 events. They are paginated and filterable without displaying stored message
 bodies.
 
+## Approval mode and contact rules
+
+The tenant default reply mode can be automatic, manual, or approval. Individual
+contacts can inherit that default or override it. Contact rules may also set:
+
+- a contact-specific persona;
+- a subset of knowledge documents;
+- a minimum interval between AI replies.
+
+Approval mode generates a draft but does not send it. The owner can edit,
+approve, and send, or reject it from the overview. Drafts do not appear as
+WhatsApp messages until approved.
+
+## AI diagnostics and escalation inbox
+
+Each conversation exposes a privacy-safe reason explaining the latest AI
+decision, such as global disabled, manual override, outside schedule, missing
+key, token/request limit, reply interval, human review, awaiting approval, or
+sent.
+
+The escalation inbox collects events requiring action:
+
+- approval draft;
+- AI failure;
+- sensitive message review;
+- WhatsApp disconnect.
+
+Items can be marked handled or ignored.
+
+## Web Push
+
+When VAPID keys are configured, the browser may opt in to push notifications.
+Subscriptions are stored per tenant and inactive subscriptions are removed when
+the push provider reports 404/410. Browser alerts remain optional; in-app
+notifications always remain available.
+
 ## Privacy and retention
 
 Per tenant, message retention can be 7, 30, 90, or 365 days. Users can delete all

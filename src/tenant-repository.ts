@@ -404,6 +404,7 @@ export class TenantRepository {
       `SELECT gemini_api_key_encrypted AS "geminiApiKeyEncrypted",
         gemini_model AS "geminiModel", system_prompt AS "systemPrompt",
         away_context AS "awayContext",
+        default_reply_mode AS "defaultReplyMode",
         global_ai_enabled AS "globalAiEnabled",
         auto_pause_on_human_reply AS "autoPauseOnHumanReply",
         allow_groups AS "allowGroups",
@@ -433,6 +434,7 @@ export class TenantRepository {
       geminiModel?: string;
       systemPrompt?: string;
       awayContext?: string;
+      defaultReplyMode?: "auto" | "manual" | "approval";
       globalAiEnabled?: boolean;
       autoPauseOnHumanReply?: boolean;
       allowGroups?: boolean;
@@ -454,19 +456,20 @@ export class TenantRepository {
         gemini_model = COALESCE($3, gemini_model),
         system_prompt = COALESCE($4, system_prompt),
         away_context = COALESCE($5, away_context),
-        global_ai_enabled = COALESCE($6, global_ai_enabled),
-        auto_pause_on_human_reply = COALESCE($7, auto_pause_on_human_reply),
-        allow_groups = COALESCE($8, allow_groups),
-        message_debounce_ms = COALESCE($9, message_debounce_ms),
-        max_context_messages = COALESCE($10, max_context_messages),
-        message_retention_days = COALESCE($11, message_retention_days),
-        allowed_jids = COALESCE($12, allowed_jids),
-        safe_mode_enabled = COALESCE($13, safe_mode_enabled),
-        timezone = COALESCE($14, timezone),
-        schedule_enabled = COALESCE($15, schedule_enabled),
-        schedule = COALESCE($16::jsonb, schedule),
-        daily_ai_requests_limit = COALESCE($17, daily_ai_requests_limit),
-        daily_ai_tokens_limit = COALESCE($18, daily_ai_tokens_limit),
+        default_reply_mode = COALESCE($6, default_reply_mode),
+        global_ai_enabled = COALESCE($7, global_ai_enabled),
+        auto_pause_on_human_reply = COALESCE($8, auto_pause_on_human_reply),
+        allow_groups = COALESCE($9, allow_groups),
+        message_debounce_ms = COALESCE($10, message_debounce_ms),
+        max_context_messages = COALESCE($11, max_context_messages),
+        message_retention_days = COALESCE($12, message_retention_days),
+        allowed_jids = COALESCE($13, allowed_jids),
+        safe_mode_enabled = COALESCE($14, safe_mode_enabled),
+        timezone = COALESCE($15, timezone),
+        schedule_enabled = COALESCE($16, schedule_enabled),
+        schedule = COALESCE($17::jsonb, schedule),
+        daily_ai_requests_limit = COALESCE($18, daily_ai_requests_limit),
+        daily_ai_tokens_limit = COALESCE($19, daily_ai_tokens_limit),
         gemini_last_tested_at = CASE
           WHEN $2 IS NOT NULL OR ($3 IS NOT NULL AND $3 IS DISTINCT FROM gemini_model)
           THEN NULL ELSE gemini_last_tested_at END,
@@ -478,6 +481,7 @@ export class TenantRepository {
         values.geminiModel,
         values.systemPrompt,
         values.awayContext,
+        values.defaultReplyMode,
         values.globalAiEnabled,
         values.autoPauseOnHumanReply,
         values.allowGroups,
@@ -711,6 +715,280 @@ export class TenantRepository {
       .slice(0, 20_000);
   }
 
+  async getContactKnowledgeContext(userId: string, jid: string) {
+    const result = await this.pool.query<{ title: string; content: string }>(
+      `SELECT k.title, k.content
+       FROM conversations c
+       JOIN knowledge_documents k ON
+         k.user_id=c.user_id
+         AND k.enabled
+         AND (cardinality(c.knowledge_document_ids)=0 OR k.id=ANY(c.knowledge_document_ids))
+       WHERE c.user_id=$1 AND c.jid=$2
+       ORDER BY k.updated_at DESC LIMIT 20`,
+      [userId, jid],
+    );
+    return result.rows.map((item) => `[${item.title}]\n${item.content}`).join("\n\n").slice(0, 20_000);
+  }
+
+  async getConversationRule(userId: string, jid: string) {
+    const result = await this.pool.query<{
+      replyMode: "auto" | "manual" | "approval";
+      customPersona: string | null;
+      knowledgeDocumentIds: string[];
+      replyIntervalSeconds: number;
+    }>(
+      `SELECT
+        CASE WHEN c.reply_mode='inherit' THEN s.default_reply_mode ELSE c.reply_mode END AS "replyMode",
+        c.custom_persona AS "customPersona",
+        c.knowledge_document_ids AS "knowledgeDocumentIds",
+        c.reply_interval_seconds AS "replyIntervalSeconds"
+       FROM conversations c
+       JOIN tenant_settings s ON s.user_id=c.user_id
+       WHERE c.user_id=$1 AND c.jid=$2`,
+      [userId, jid],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async updateConversationRule(
+    userId: string,
+    jid: string,
+    values: {
+      replyMode: "inherit" | "auto" | "manual" | "approval";
+      customPersona: string | null;
+      knowledgeDocumentIds: string[];
+      replyIntervalSeconds: number;
+    },
+  ) {
+    await this.getConversation(userId, jid);
+    await this.pool.query(
+      `UPDATE conversations SET
+        reply_mode=$3,
+        custom_persona=$4,
+        knowledge_document_ids=$5::uuid[],
+        reply_interval_seconds=$6,
+        updated_at=now()
+       WHERE user_id=$1 AND jid=$2`,
+      [
+        userId,
+        jid,
+        values.replyMode,
+        values.customPersona,
+        values.knowledgeDocumentIds,
+        values.replyIntervalSeconds,
+      ],
+    );
+  }
+
+  async recordAiDecision(
+    userId: string,
+    jid: string,
+    decision: string,
+    detail: Record<string, unknown>,
+  ) {
+    await this.pool.query(
+      `UPDATE conversations
+       SET last_ai_decision=$3,
+         last_ai_decision_at=now(),
+         last_ai_decision_detail=$4::jsonb,
+         updated_at=now()
+       WHERE user_id=$1 AND jid=$2`,
+      [userId, jid, decision, JSON.stringify(detail)],
+    );
+  }
+
+  async isReplyIntervalElapsed(userId: string, jid: string) {
+    const result = await this.pool.query<{ allowed: boolean }>(
+      `SELECT (
+        c.reply_interval_seconds=0
+        OR c.last_ai_at IS NULL
+        OR c.last_ai_at <= now() - make_interval(secs => c.reply_interval_seconds)
+       ) AS allowed
+       FROM conversations c WHERE c.user_id=$1 AND c.jid=$2`,
+      [userId, jid],
+    );
+    return result.rows[0]?.allowed ?? false;
+  }
+
+  async createAiDraft(
+    userId: string,
+    values: {
+      jid: string;
+      body: string;
+      model: string;
+      latencyMs: number;
+      inputTokens: number;
+      outputTokens: number;
+    },
+  ) {
+    const result = await this.pool.query(
+      `INSERT INTO ai_reply_drafts(
+        user_id, conversation_id, body, model, latency_ms,
+        input_tokens, output_tokens
+       )
+       SELECT $1,c.id,$3,$4,$5,$6,$7
+       FROM conversations c WHERE c.user_id=$1 AND c.jid=$2
+       RETURNING id, body, status, model, latency_ms AS "latencyMs",
+         input_tokens AS "inputTokens", output_tokens AS "outputTokens",
+         created_at::text AS "createdAt"`,
+      [
+        userId,
+        values.jid,
+        values.body,
+        values.model,
+        values.latencyMs,
+        values.inputTokens,
+        values.outputTokens,
+      ],
+    );
+    return result.rows[0];
+  }
+
+  async resolveDraft(
+    userId: string,
+    draftId: string,
+    status: "approved" | "rejected",
+  ) {
+    const result = await this.pool.query<{
+      body: string;
+      jid: string;
+    }>(
+      `UPDATE ai_reply_drafts d
+       SET status=$3, resolved_at=now()
+       FROM conversations c
+       WHERE d.id=$2 AND d.user_id=$1 AND d.conversation_id=c.id
+         AND d.status='pending'
+       RETURNING d.body, c.jid`,
+      [userId, draftId, status],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async listDrafts(userId: string) {
+    const result = await this.pool.query(
+      `SELECT d.id, d.body, d.status, d.model,
+        d.latency_ms AS "latencyMs",
+        d.created_at::text AS "createdAt",
+        c.jid, c.display_name AS "displayName"
+       FROM ai_reply_drafts d
+       JOIN conversations c ON c.id=d.conversation_id
+       WHERE d.user_id=$1 AND d.status='pending'
+       ORDER BY d.created_at DESC LIMIT 100`,
+      [userId],
+    );
+    return result.rows;
+  }
+
+  async createEscalation(
+    userId: string,
+    values: {
+      jid?: string;
+      type: string;
+      title: string;
+      detail: string;
+      data?: Record<string, unknown>;
+    },
+  ) {
+    const result = await this.pool.query(
+      `INSERT INTO escalations(
+        user_id, conversation_id, type, title, detail, data
+       )
+       SELECT $1,c.id,$3,$4,$5,$6::jsonb
+       FROM (SELECT $2::text AS jid) input
+       LEFT JOIN conversations c ON c.user_id=$1 AND c.jid=input.jid
+       RETURNING id`,
+      [
+        userId,
+        values.jid ?? null,
+        values.type,
+        values.title,
+        values.detail,
+        JSON.stringify(values.data ?? {}),
+      ],
+    );
+    return result.rows[0]?.id;
+  }
+
+  async listEscalations(userId: string) {
+    const result = await this.pool.query(
+      `SELECT e.id,e.type,e.title,e.detail,e.data,e.status,
+        e.created_at::text AS "createdAt",
+        e.resolved_at::text AS "resolvedAt",
+        c.jid,c.display_name AS "displayName"
+       FROM escalations e
+       LEFT JOIN conversations c ON c.id=e.conversation_id
+       WHERE e.user_id=$1
+       ORDER BY e.created_at DESC LIMIT 200`,
+      [userId],
+    );
+    return result.rows;
+  }
+
+  resolveEscalation(
+    userId: string,
+    id: string,
+    status: "handled" | "ignored",
+  ) {
+    return this.pool.query(
+      `UPDATE escalations
+       SET status=$3,resolved_at=now()
+       WHERE user_id=$1 AND id=$2`,
+      [userId, id, status],
+    );
+  }
+
+  async resolveConversationEscalations(userId: string, jid: string) {
+    await this.pool.query(
+      `UPDATE escalations e
+       SET status='handled',resolved_at=now()
+       FROM conversations c
+       WHERE e.conversation_id=c.id
+         AND e.user_id=$1 AND c.jid=$2
+         AND e.status='open'`,
+      [userId, jid],
+    );
+  }
+
+  async savePushSubscription(
+    userId: string,
+    values: {
+      endpoint: string;
+      p256dh: string;
+      auth: string;
+      userAgent?: string;
+    },
+  ) {
+    await this.pool.query(
+      `INSERT INTO push_subscriptions(user_id,endpoint,p256dh,auth,user_agent)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (user_id,endpoint) DO UPDATE SET
+         p256dh=EXCLUDED.p256dh,auth=EXCLUDED.auth,
+         user_agent=EXCLUDED.user_agent,updated_at=now()`,
+      [userId, values.endpoint, values.p256dh, values.auth, values.userAgent ?? null],
+    );
+  }
+
+  async listPushSubscriptions(userId: string) {
+    const result = await this.pool.query<{
+      id: string;
+      endpoint: string;
+      p256dh: string;
+      auth: string;
+    }>(
+      `SELECT id,endpoint,p256dh,auth
+       FROM push_subscriptions WHERE user_id=$1`,
+      [userId],
+    );
+    return result.rows;
+  }
+
+  deletePushSubscription(userId: string, endpoint: string) {
+    return this.pool.query(
+      "DELETE FROM push_subscriptions WHERE user_id=$1 AND endpoint=$2",
+      [userId, endpoint],
+    );
+  }
+
   async listKnowledgeDocuments(userId: string) {
     const result = await this.pool.query<KnowledgeDocument>(
       `SELECT id, title, content, enabled,
@@ -911,6 +1189,46 @@ export class TenantRepository {
     return result.rows[0]?.allowed ?? false;
   }
 
+  async getAiDecision(userId: string, jid: string) {
+    const result = await this.pool.query<{
+      reason: string;
+      detail: Record<string, unknown>;
+    }>(
+      `SELECT CASE
+        WHEN NOT s.global_ai_enabled THEN 'global-disabled'
+        WHEN c.mode<>'ai' OR c.manual_override THEN 'manual-override'
+        WHEN c.needs_review THEN 'needs-review'
+        WHEN s.schedule_enabled AND NOT is_takeover_scheduled(s.schedule,s.timezone,now()) THEN 'outside-schedule'
+        WHEN NOT w.status='connected' THEN 'whatsapp-disconnected'
+        WHEN (SELECT COUNT(*) FROM ai_operations a WHERE a.user_id=s.user_id
+          AND a.created_at >= (date_trunc('day',now() AT TIME ZONE s.timezone) AT TIME ZONE s.timezone))
+          >= s.daily_ai_requests_limit THEN 'request-limit'
+        WHEN (SELECT COALESCE(sum(a.input_tokens+a.output_tokens),0) FROM ai_operations a
+          WHERE a.user_id=s.user_id AND a.created_at >=
+          (date_trunc('day',now() AT TIME ZONE s.timezone) AT TIME ZONE s.timezone))
+          >= s.daily_ai_tokens_limit THEN 'token-limit'
+        WHEN c.reply_interval_seconds>0 AND c.last_ai_at IS NOT NULL
+          AND c.last_ai_at > now()-make_interval(secs=>c.reply_interval_seconds) THEN 'reply-interval'
+        WHEN s.gemini_api_key_encrypted IS NULL THEN 'gemini-key-missing'
+        ELSE 'eligible'
+       END AS reason,
+       jsonb_build_object(
+         'globalEnabled',s.global_ai_enabled,
+         'conversationMode',c.mode,
+         'whatsappStatus',w.status,
+         'scheduleEnabled',s.schedule_enabled,
+         'timezone',s.timezone,
+         'replyIntervalSeconds',c.reply_interval_seconds
+       ) AS detail
+       FROM tenant_settings s
+       JOIN conversations c ON c.user_id=s.user_id AND c.jid=$2
+       JOIN whatsapp_accounts w ON w.user_id=s.user_id
+       WHERE s.user_id=$1`,
+      [userId, jid],
+    );
+    return result.rows[0] ?? { reason: "conversation-not-found", detail: {} };
+  }
+
   async exportTenantData(userId: string) {
     const [
       user,
@@ -985,7 +1303,14 @@ export class TenantRepository {
           takeover_until::text AS "takeoverUntil",
           updated_at::text AS "updatedAt",
           needs_review AS "needsReview",
-          review_reason AS "reviewReason"
+          review_reason AS "reviewReason",
+          reply_mode AS "replyMode",
+          custom_persona AS "customPersona",
+          knowledge_document_ids AS "knowledgeDocumentIds",
+          reply_interval_seconds AS "replyIntervalSeconds",
+          last_ai_decision AS "lastAiDecision",
+          last_ai_decision_at::text AS "lastAiDecisionAt",
+          last_ai_decision_detail AS "lastAiDecisionDetail"
          FROM conversations WHERE user_id=$1
          ORDER BY updated_at DESC LIMIT 100`,
         [userId],
@@ -1040,6 +1365,13 @@ export class TenantRepository {
           c.updated_at::text AS "updatedAt",
           c.needs_review AS "needsReview",
           c.review_reason AS "reviewReason",
+          c.reply_mode AS "replyMode",
+          c.custom_persona AS "customPersona",
+          c.knowledge_document_ids AS "knowledgeDocumentIds",
+          c.reply_interval_seconds AS "replyIntervalSeconds",
+          c.last_ai_decision AS "lastAiDecision",
+          c.last_ai_decision_at::text AS "lastAiDecisionAt",
+          c.last_ai_decision_detail AS "lastAiDecisionDetail",
           left(latest.body, 140) AS "lastMessagePreview",
           latest.created_at::text AS "lastMessageAt"
          FROM conversations c

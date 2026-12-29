@@ -183,6 +183,11 @@ export class TenantWorker {
             body: "Worker sedang mencoba menyambungkan kembali secara otomatis.",
             data: { reconnectAttempts: this.reconnectAttempts },
           });
+          await this.createEscalation({
+            type: "whatsapp",
+            title: "WhatsApp terputus",
+            detail: "Reconnect otomatis sedang berjalan.",
+          });
           this.emitRuntime();
           this.scheduleReconnect();
         }
@@ -276,7 +281,14 @@ export class TenantWorker {
     );
     if (!inserted) return;
     this.emitRuntime();
-    if (!(await this.repository.canAiReply(this.userId, jid))) return;
+    const decision = await this.repository.getAiDecision(this.userId, jid);
+    await this.repository.recordAiDecision(
+      this.userId,
+      jid,
+      decision.reason,
+      decision.detail,
+    );
+    if (decision.reason !== "eligible") return;
     if (settings.safeModeEnabled) {
       const safety = reviewSensitiveMessage(text);
       if (safety.blocked) {
@@ -290,6 +302,12 @@ export class TenantWorker {
           title: "Percakapan memerlukan review",
           body: `${message.pushName ?? jid.split("@")[0]} mengirim pesan sensitif. AI dijeda untuk chat ini.`,
           data: { jid, category: safety.category },
+        });
+        await this.createEscalation({
+          jid,
+          type: "review",
+          title: "Pesan memerlukan review",
+          detail: `Kategori: ${safety.category ?? "sensitive"}`,
         });
         await this.recordActivity("conversation_review_required", {
           jid,
@@ -312,11 +330,17 @@ export class TenantWorker {
                 jid,
                 error: error instanceof Error ? error.message : String(error),
               });
-              await this.repository.createNotification(this.userId, {
+              await this.createNotification({
                 type: "ai_failed",
                 title: "Balasan AI gagal",
                 body: "Periksa konfigurasi Gemini atau quota API key.",
                 data: { jid },
+              });
+              await this.createEscalation({
+                jid,
+                type: "ai_failure",
+                title: "Balasan AI gagal",
+                detail: error instanceof Error ? error.message : String(error),
               });
               await this.setRuntime({
                 lastError: error instanceof Error ? error.message : String(error),
@@ -331,7 +355,26 @@ export class TenantWorker {
 
   private async generateReply(jid: string) {
     this.debounceTimers.delete(jid);
-    if (!(await this.repository.canAiReply(this.userId, jid))) return;
+    const preflight = await this.repository.getAiDecision(this.userId, jid);
+    if (preflight.reason !== "eligible") {
+      await this.repository.recordAiDecision(
+        this.userId,
+        jid,
+        preflight.reason,
+        preflight.detail,
+      );
+      return;
+    }
+    const replyRule = await this.repository.getConversationRule(this.userId, jid);
+    if (replyRule?.replyMode === "manual") {
+      await this.repository.recordAiDecision(
+        this.userId,
+        jid,
+        "contact-manual-mode",
+        { replyMode: replyRule.replyMode },
+      );
+      return;
+    }
     if (!this.socket || this.runtime.status !== "connected") {
       throw new Error("WhatsApp is not connected");
     }
@@ -343,9 +386,10 @@ export class TenantWorker {
       GEMINI_API_KEY: this.encryption.decrypt(settings.geminiApiKeyEncrypted),
       GEMINI_MODEL: settings.geminiModel,
       AI_SYSTEM_PROMPT: buildTenantPrompt(
-        settings.systemPrompt,
+        (await this.repository.getConversationRule(this.userId, jid))?.customPersona ??
+          settings.systemPrompt,
         settings.awayContext,
-        await this.repository.getKnowledgeContext(this.userId),
+        await this.repository.getContactKnowledgeContext(this.userId, jid),
       ),
     });
     const context = await this.repository.getMessages(
@@ -363,7 +407,47 @@ export class TenantWorker {
           timestamp: Date.parse(message.timestamp),
         })),
       );
-      if (!(await this.repository.canAiReply(this.userId, jid))) return;
+      const after = await this.repository.getAiDecision(this.userId, jid);
+      if (after.reason !== "eligible") {
+        await this.repository.recordAiDecision(
+          this.userId,
+          jid,
+          after.reason,
+          after.detail,
+        );
+        return;
+      }
+      const rule = replyRule;
+      if (rule?.replyMode === "approval") {
+        await this.repository.createAiDraft(this.userId, {
+          jid,
+          body: response,
+          model: settings.geminiModel,
+          latencyMs: Date.now() - startedAt,
+          inputTokens: client.lastUsage.inputTokens,
+          outputTokens: client.lastUsage.outputTokens,
+        });
+        await this.repository.recordAiDecision(
+          this.userId,
+          jid,
+          "awaiting-approval",
+          { replyMode: rule.replyMode },
+        );
+        await this.createEscalation({
+          jid,
+          type: "approval",
+          title: "Draft AI menunggu persetujuan",
+          detail: "Buka percakapan untuk menyetujui atau menolak draft.",
+        });
+        await this.createNotification({
+          type: "approval_required",
+          title: "Draft AI siap direview",
+          body: "Satu balasan menunggu persetujuan sebelum dikirim.",
+          data: { jid },
+        });
+        this.emitRuntime();
+        return;
+      }
       const sent = await this.sendBotMessage(jid, response);
       await this.repository.recordMessage(
         this.userId,
@@ -375,6 +459,12 @@ export class TenantWorker {
       await this.repository.touchConversation(this.userId, jid, {
         lastAiAt: new Date(),
       });
+      await this.repository.recordAiDecision(
+        this.userId,
+        jid,
+        "sent",
+        { replyMode: rule?.replyMode ?? "auto" },
+      );
       await this.recordAiMetric({
         jid,
         status: "success",
@@ -471,6 +561,43 @@ export class TenantWorker {
     });
     await this.repository.setConversationMode(this.userId, jid, false);
     this.emitRuntime();
+  }
+
+  async sendApprovedDraft(jid: string, text: string) {
+    const sent = await this.sendBotMessage(jid, text);
+    await this.repository.recordMessage(
+      this.userId,
+      jid,
+      "ai",
+      text,
+      sent.messageId,
+    );
+    await this.repository.touchConversation(this.userId, jid, {
+      lastAiAt: new Date(),
+    });
+    await this.repository.recordAiDecision(
+      this.userId,
+      jid,
+      "approved-and-sent",
+      {},
+    );
+    this.emitRuntime();
+  }
+
+  private async createEscalation(values: {
+    jid?: string;
+    type: string;
+    title: string;
+    detail: string;
+  }) {
+    try {
+      await this.repository.createEscalation(this.userId, values);
+    } catch (error) {
+      this.logger.error(
+        { userId: this.userId, type: values.type, error },
+        "Failed to create escalation",
+      );
+    }
   }
 
   private async setRuntime(update: Partial<WhatsAppRuntime>) {
@@ -618,6 +745,11 @@ export class TenantWorkerManager {
   async sendManualMessage(userId: string, jid: string, text: string) {
     const worker = await this.ensure(userId);
     await worker.sendManualMessage(jid, text);
+  }
+
+  async sendApprovedDraft(userId: string, jid: string, text: string) {
+    const worker = await this.ensure(userId);
+    await worker.sendApprovedDraft(jid, text);
   }
 
   getStatus(userId: string) {

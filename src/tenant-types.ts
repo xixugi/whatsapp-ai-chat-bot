@@ -15,6 +15,7 @@ export interface TenantSettings {
   geminiModel: string;
   systemPrompt: string;
   awayContext: string;
+  defaultReplyMode: "auto" | "manual" | "approval";
   globalAiEnabled: boolean;
   autoPauseOnHumanReply: boolean;
   allowGroups: boolean;
@@ -43,6 +44,13 @@ export interface TenantConversation {
   lastMessageAt?: string | null;
   needsReview?: boolean;
   reviewReason?: string | null;
+  replyMode?: "inherit" | "auto" | "manual" | "approval";
+  customPersona?: string | null;
+  knowledgeDocumentIds?: string[];
+  replyIntervalSeconds?: number;
+  lastAiDecision?: string | null;
+  lastAiDecisionAt?: string | null;
+  lastAiDecisionDetail?: Record<string, unknown>;
 }
 
 export interface TenantActivity {

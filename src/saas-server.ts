@@ -17,6 +17,7 @@ import type { UserRecord } from "./tenant-types.js";
 import { TenantWorkerManager, buildTenantPrompt } from "./tenant-worker.js";
 import { GeminiApiError, GeminiClient } from "./gemini-client.js";
 import { RateLimiter } from "./rate-limiter.js";
+import { PushService } from "./push-service.js";
 
 type AuthenticatedRequest = Request & { user?: UserRecord };
 type SnapshotListener = (userId: string) => void;
@@ -31,6 +32,7 @@ export class SaasServer {
   private workerManager!: TenantWorkerManager;
   private cleanupTimer?: ReturnType<typeof setInterval>;
   private readonly rateLimiter = new RateLimiter();
+  private readonly pushService: PushService;
   private readonly startedAt = Date.now();
   private requestCount = 0;
   private errorCount = 0;
@@ -40,7 +42,9 @@ export class SaasServer {
     private readonly auth: AuthService,
     private readonly encryption: TenantEncryption,
     private readonly config: SaasConfig,
-  ) {}
+  ) {
+    this.pushService = new PushService(repository, config);
+  }
 
   async start() {
     const app = express();
@@ -315,6 +319,10 @@ export class SaasServer {
       ["/api/playground", "/api/knowledge"],
       this.limit(60, 15 * 60 * 1000, "ai-tools"),
     );
+    app.use(
+      ["/api/ai-drafts", "/api/escalations", "/api/push/subscribe"],
+      this.limit(120, 15 * 60 * 1000, "review"),
+    );
 
     app.get("/api/auth/me", (request, response) => {
       const user = userOf(request);
@@ -465,6 +473,7 @@ export class SaasServer {
               .min(1_000)
               .max(100_000_000)
               .optional(),
+            defaultReplyMode: z.enum(["auto", "manual", "approval"]).optional(),
           })
           .strict()
           .parse(request.body);
@@ -487,6 +496,7 @@ export class SaasServer {
           schedule: input.schedule,
           dailyAiRequestsLimit: input.dailyAiRequestsLimit,
           dailyAiTokensLimit: input.dailyAiTokensLimit,
+          defaultReplyMode: input.defaultReplyMode,
         });
         await this.repository.audit(
           user.id,
@@ -685,9 +695,171 @@ export class SaasServer {
           .parse(request.body);
         await this.workerManager.sendManualMessage(user.id, jid, text);
         await this.repository.clearReview(user.id, jid);
+        await this.repository.resolveConversationEscalations(user.id, jid);
         await this.repository.audit(user.id, "manual_message_sent", { jid }, request.ip);
         this.notify(user.id);
         response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.put("/api/conversations/:jid/rule", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const jid = request.params.jid;
+        if (!validJid(jid)) throw new AuthError(400, "JID WhatsApp tidak valid");
+        const input = z.object({
+          replyMode: z.enum(["inherit", "auto", "manual", "approval"]),
+          customPersona: z.string().max(8_000).nullable(),
+          knowledgeDocumentIds: z.array(z.string().uuid()).max(50),
+          replyIntervalSeconds: z.number().int().min(0).max(86_400),
+        }).strict().parse(request.body);
+        await this.repository.updateConversationRule(user.id, jid, input);
+        await this.repository.audit(user.id, "contact_rule_updated", {
+          jid,
+          replyMode: input.replyMode,
+          knowledgeDocumentCount: input.knowledgeDocumentIds.length,
+        }, request.ip);
+        this.notify(user.id);
+        response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/conversations/:jid/diagnostic", async (request, response, next) => {
+      try {
+        const jid = request.params.jid;
+        if (!validJid(jid)) throw new AuthError(400, "JID WhatsApp tidak valid");
+        const userId = userOf(request).id;
+        response.json({
+          current: await this.repository.getAiDecision(userId, jid),
+          rule: await this.repository.getConversationRule(userId, jid),
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/ai-drafts", async (request, response, next) => {
+      try {
+        response.json({ items: await this.repository.listDrafts(userOf(request).id) });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/ai-drafts/:id/resolve", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const id = z.string().uuid().parse(request.params.id);
+        const { action, body } = z.object({
+          action: z.enum(["approve", "reject"]),
+          body: z.string().max(4_000).optional(),
+        }).strict().parse(request.body);
+        const draft = await this.repository.resolveDraft(
+          user.id,
+          id,
+          action === "approve" ? "approved" : "rejected",
+        );
+        if (!draft) {
+          response.status(409).json({ error: "Draft tidak lagi tersedia" });
+          return;
+        }
+        if (action === "approve") {
+          const message = body?.trim() || draft.body;
+          await this.workerManager.sendApprovedDraft(user.id, draft.jid, message);
+        } else {
+          await this.repository.recordAiDecision(
+            user.id,
+            draft.jid,
+            "approval-rejected",
+            { draftId: id },
+          );
+        }
+        await this.repository.resolveConversationEscalations(user.id, draft.jid);
+        await this.repository.audit(user.id, "ai_draft_resolved", {
+          draftId: id,
+          action,
+        }, request.ip);
+        this.notify(user.id);
+        response.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/escalations", async (request, response, next) => {
+      try {
+        response.json({
+          items: await this.repository.listEscalations(userOf(request).id),
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/escalations/:id/resolve", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const { status } = z.object({
+          status: z.enum(["handled", "ignored"]),
+        }).parse(request.body);
+        await this.repository.resolveEscalation(
+          user.id,
+          z.string().uuid().parse(request.params.id),
+          status,
+        );
+        this.notify(user.id);
+        response.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/push/key", (_request, response) => {
+      response.json({
+        enabled: this.pushService.enabled,
+        publicKey: this.config.VAPID_PUBLIC_KEY ?? null,
+      });
+    });
+
+    app.post("/api/push/subscribe", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        if (!this.pushService.enabled) {
+          response.status(503).json({ error: "Web Push belum dikonfigurasi" });
+          return;
+        }
+        const subscription = z.object({
+          endpoint: z.string().url(),
+          keys: z.object({
+            p256dh: z.string().min(1),
+            auth: z.string().min(1),
+          }),
+        }).strict().parse(request.body);
+        await this.repository.savePushSubscription(userOf(request).id, {
+          endpoint: subscription.endpoint,
+          p256dh: subscription.keys.p256dh,
+          auth: subscription.keys.auth,
+          userAgent: request.header("user-agent"),
+        });
+        response.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.delete("/api/push/subscribe", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const { endpoint } = z.object({ endpoint: z.string().url() }).parse(request.body);
+        await this.repository.deletePushSubscription(userOf(request).id, endpoint);
+        response.status(204).end();
       } catch (error) {
         next(error);
       }
@@ -1218,6 +1390,7 @@ export class SaasServer {
         schedule: settings.schedule,
         dailyAiRequestsLimit: settings.dailyAiRequestsLimit,
         dailyAiTokensLimit: settings.dailyAiTokensLimit,
+        defaultReplyMode: settings.defaultReplyMode,
       },
       runtime,
       conversations,
@@ -1229,13 +1402,36 @@ export class SaasServer {
 
   private notify(userId: string) {
     const clients = this.eventClients.get(userId);
-    if (!clients?.size) return;
     void this.snapshot(userId)
       .then((snapshot) => {
-        const payload = `data: ${JSON.stringify(snapshot)}\n\n`;
-        for (const client of clients) client.write(payload);
+        if (clients?.size) {
+          const payload = `data: ${JSON.stringify(snapshot)}\n\n`;
+          for (const client of clients) client.write(payload);
+        }
+        void this.sendLatestPush(userId, snapshot.notifications);
       })
       .catch((error) => console.error("Failed to publish tenant snapshot", error));
+  }
+
+  private readonly sentPushNotifications = new Set<string>();
+
+  private async sendLatestPush(
+    userId: string,
+    notifications: Array<{ id: string; readAt: string | null; title: string; body: string }>,
+  ) {
+    const latest = notifications.find((item) => !item.readAt);
+    if (!latest || this.sentPushNotifications.has(latest.id)) return;
+    this.sentPushNotifications.add(latest.id);
+    try {
+      await this.pushService.notify(userId, {
+        title: latest.title,
+        body: latest.body,
+        url: `${this.config.APP_URL}/dashboard#conversations`,
+      });
+    } catch (error) {
+      this.sentPushNotifications.delete(latest.id);
+      console.error("Failed to send Web Push notification", error);
+    }
   }
 
   private async runDataCleanup() {

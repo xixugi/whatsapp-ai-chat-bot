@@ -7,6 +7,7 @@ import type {
   Snapshot,
 } from "../types.js";
 import { Icon } from "./Icon.js";
+import { ContactRulePanel } from "./ContactRulePanel.js";
 
 export function ConversationDrawer({
   conversation,
@@ -96,6 +97,7 @@ export function ConversationDrawer({
           ))}
         </div>
         {error && <div role="alert" className="alert alert-error m-3 text-xs">{error}</div>}
+        <ContactRulePanel conversation={conversation} />
         <form
           className="flex gap-2 border-t border-base-300 p-3"
           onSubmit={(event) => {

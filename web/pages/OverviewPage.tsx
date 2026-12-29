@@ -4,6 +4,7 @@ import { WhatsAppCard } from "../components/WhatsAppCard.js";
 import type { Snapshot } from "../types.js";
 import { useI18n } from "../lib/i18n.js";
 import { setTab } from "../lib/navigation.js";
+import { ApprovalEscalationPanel } from "../components/ApprovalEscalationPanel.js";
 
 export function OverviewPage({
   snapshot,
@@ -142,6 +143,7 @@ export function OverviewPage({
               {snapshot.settings.globalAiEnabled ? t("aiWatching") : t("aiWaiting")}
             </span>
           </div>
+          <ApprovalEscalationPanel />
           <div className="my-10">
             <h3 className="max-w-2xl text-4xl font-medium leading-[1.08] tracking-[-0.04em] xl:text-5xl">
               {snapshot.settings.globalAiEnabled

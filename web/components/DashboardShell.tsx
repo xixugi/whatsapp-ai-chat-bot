@@ -34,6 +34,7 @@ export function DashboardShell({
   const { t } = useI18n();
   const unreadCount = snapshot.notifications.filter((item) => !item.readAt).length;
   const previousNotificationId = useRef(snapshot.notifications[0]?.id);
+  const [pushBusy, setPushBusy] = useState(false);
   const labelFor = (id: DashboardTab) =>
     id === "overview" ? t("overview") :
     id === "conversations" ? t("conversations") :
@@ -120,7 +121,15 @@ export function DashboardShell({
               {"Notification" in window && Notification.permission === "default" && (
                 <button
                   className="btn btn-ghost btn-xs mt-2 w-full"
-                  onClick={() => void Notification.requestPermission()}
+                  disabled={pushBusy}
+                  onClick={async () => {
+                    setPushBusy(true);
+                    try {
+                      await enablePush();
+                    } finally {
+                      setPushBusy(false);
+                    }
+                  }}
                   type="button"
                 >
                   {t("enableAlerts")}
@@ -208,4 +217,32 @@ export function DashboardShell({
       </div>
     </div>
   );
+}
+
+async function enablePush() {
+  const key = await api<{
+    enabled: boolean;
+    publicKey: string | null;
+  }>("/api/push/key");
+  if (!key.enabled || !key.publicKey) {
+    throw new Error("Web Push belum dikonfigurasi di server");
+  }
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") return;
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(key.publicKey),
+  });
+  await api("/api/push/subscribe", {
+    method: "POST",
+    body: JSON.stringify(subscription.toJSON()),
+  });
+}
+
+function urlBase64ToUint8Array(value: string) {
+  const padding = "=".repeat((4 - (value.length % 4)) % 4);
+  const base64 = (value + padding).replaceAll("-", "+").replaceAll("_", "/");
+  const raw = atob(base64);
+  return Uint8Array.from(raw, (character) => character.charCodeAt(0));
 }

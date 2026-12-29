@@ -34,7 +34,19 @@ APP_URL=https://wabot.example.com
 POSTGRES_PASSWORD=<random>
 MASTER_ENCRYPTION_KEY=<64-hex>
 COOKIE_SECURE=true
+VAPID_SUBJECT=mailto:ops@example.com
+VAPID_PUBLIC_KEY=<web-push-public-key>
+VAPID_PRIVATE_KEY=<web-push-private-key>
 ```
+
+Generate Web Push keys with:
+
+```bash
+bunx web-push generate-vapid-keys
+```
+
+VAPID is optional. Without it, in-app notifications continue to work while
+browser push remains unavailable.
 
 Deploy:
 

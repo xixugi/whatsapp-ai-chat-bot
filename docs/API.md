@@ -131,6 +131,10 @@ conversation.
 | POST | `/api/playground` | generate a WhatsApp-free test reply and usage |
 | GET/PUT | `/api/knowledge` | list/create/update knowledge documents |
 | DELETE | `/api/knowledge/:id` | delete a knowledge document |
+| PUT | `/api/conversations/:jid/rule` | set contact reply mode, persona, knowledge, and frequency |
+| GET | `/api/conversations/:jid/diagnostic` | inspect privacy-safe AI eligibility reason |
+| GET | `/api/ai-drafts` | list pending approval drafts |
+| POST | `/api/ai-drafts/:id/resolve` | approve/edit/send or reject a draft |
 
 Playground body:
 
@@ -163,6 +167,11 @@ Playground body:
 | --- | --- | --- |
 | GET | `/api/notifications` | `{ items }`, newest 100 |
 | POST | `/api/notifications/:id/read` | marks read and returns `204` |
+| GET | `/api/escalations` | list escalation inbox items |
+| POST | `/api/escalations/:id/resolve` | mark handled or ignored |
+| GET | `/api/push/key` | return Web Push availability and public key |
+| POST | `/api/push/subscribe` | save a browser PushSubscription |
+| DELETE | `/api/push/subscribe` | remove a browser subscription |
 
 ## Super Admin
 

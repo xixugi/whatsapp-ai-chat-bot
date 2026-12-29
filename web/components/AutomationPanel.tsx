@@ -21,6 +21,7 @@ export function AutomationPanel({
   const [requests, setRequests] = useState(settings.dailyAiRequestsLimit);
   const [tokens, setTokens] = useState(settings.dailyAiTokensLimit);
   const [awayContext, setAwayContext] = useState(settings.awayContext);
+  const [defaultReplyMode, setDefaultReplyMode] = useState(settings.defaultReplyMode);
 
   useEffect(() => {
     setTimezone(settings.timezone);
@@ -30,6 +31,7 @@ export function AutomationPanel({
     setRequests(settings.dailyAiRequestsLimit);
     setTokens(settings.dailyAiTokensLimit);
     setAwayContext(settings.awayContext);
+    setDefaultReplyMode(settings.defaultReplyMode);
   }, [settings]);
 
   function save() {
@@ -44,6 +46,7 @@ export function AutomationPanel({
           dailyAiRequestsLimit: requests,
           dailyAiTokensLimit: tokens,
           awayContext,
+          defaultReplyMode,
         }),
       }),
       t("settingsSaved"),
@@ -67,6 +70,15 @@ export function AutomationPanel({
             {t("awayContextHelp")}
           </small>
         </label>
+      </article>
+      <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
+        <SectionTitle eyebrow={t("replyControls")} title={t("defaultReplyMode")} />
+        <select className="select select-bordered mt-6" value={defaultReplyMode} onChange={(event) => setDefaultReplyMode(event.target.value as typeof defaultReplyMode)}>
+          <option value="auto">{t("automatic")}</option>
+          <option value="manual">{t("manualOnly")}</option>
+          <option value="approval">{t("approvalMode")}</option>
+        </select>
+        <p className="mt-2 text-[9px] leading-4 text-base-content/40">{t("defaultReplyModeHelp")}</p>
       </article>
       <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
         <SectionTitle eyebrow={t("safety")} title={t("safeAiMode")} />

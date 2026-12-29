@@ -24,6 +24,7 @@ export interface TenantSettings {
   messageRetentionDays: 7 | 30 | 90 | 365;
   allowedJids: string[];
   geminiLastTestedAt: string | null;
+  defaultReplyMode: "auto" | "manual" | "approval";
   safeModeEnabled: boolean;
   timezone: string;
   scheduleEnabled: boolean;
@@ -51,6 +52,13 @@ export interface Conversation {
   lastMessageAt?: string | null;
   needsReview?: boolean;
   reviewReason?: string | null;
+  replyMode?: "inherit" | "auto" | "manual" | "approval";
+  customPersona?: string | null;
+  knowledgeDocumentIds?: string[];
+  replyIntervalSeconds?: number;
+  lastAiDecision?: string | null;
+  lastAiDecisionAt?: string | null;
+  lastAiDecisionDetail?: Record<string, unknown>;
 }
 
 export interface TenantActivity {
@@ -110,6 +118,29 @@ export interface LoginSession {
   lastSeenAt: string;
   expiresAt: string;
   current: boolean;
+}
+
+export interface AiDraft {
+  id: string;
+  jid: string;
+  displayName: string | null;
+  body: string;
+  model: string;
+  latencyMs: number;
+  createdAt: string;
+}
+
+export interface Escalation {
+  id: string;
+  jid: string | null;
+  displayName: string | null;
+  type: string;
+  title: string;
+  detail: string;
+  data: Record<string, unknown>;
+  status: "open" | "handled" | "ignored";
+  createdAt: string;
+  resolvedAt: string | null;
 }
 
 export interface AdminUser {
