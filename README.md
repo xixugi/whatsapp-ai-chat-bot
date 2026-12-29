@@ -16,6 +16,8 @@ session, conversations, settings, encrypted Gemini key, and takeover state.
 - Per-user WhatsApp QR pairing and persistent Baileys sessions
 - Global BRB mode and per-conversation AI pause/resume
 - Manual replies automatically pause the related conversation
+- Search, filter, sort, and paginate contacts and groups
+- Workspace activity log for AI replies, failures, and WhatsApp connectivity
 - Per-user Gemini model, API key, and persona
 - Configurable 7, 30, 90, or 365-day message retention
 - Manual message-history deletion from workspace Settings
@@ -259,6 +261,7 @@ Tenant APIs use the session cookie. Mutating browser requests must originate fro
 | Endpoint | Method | Purpose |
 | --- | --- | --- |
 | `/api/bootstrap` | GET | Settings, runtime, and conversation snapshot |
+| `/api/conversations` | GET | Search, filter, sort, and paginate conversations |
 | `/api/events` | GET | Tenant SSE updates |
 | `/api/whatsapp/pair` | POST | Start worker and QR pairing |
 | `/api/whatsapp/disconnect` | POST | Logout and remove auth |

@@ -82,6 +82,7 @@ export function App() {
           return (
             <SettingsPage
               settings={snapshot.settings}
+              activity={snapshot.activity}
               run={dashboard.run}
               user={user}
               onUserUpdated={dashboard.updateUser}

@@ -9,6 +9,7 @@ import {
   MessageCircleMore,
   Moon,
   Radio,
+  Search,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -29,6 +30,7 @@ export type IconName =
   | "menu"
   | "moon"
   | "phone"
+  | "search"
   | "settings"
   | "admin"
   | "spark"
@@ -47,6 +49,7 @@ const icons = {
   menu: Menu,
   moon: Moon,
   phone: Smartphone,
+  search: Search,
   settings: Settings,
   admin: ShieldCheck,
   spark: Sparkles,

@@ -5,6 +5,7 @@ import {
 } from "../src/gemini-client.js";
 import type { ConversationMessage } from "../src/types.js";
 import { ConversationTaskQueue, reconnectDelay } from "../src/tenant-worker.js";
+import { activityToLog, pageCount } from "../web/lib/activity.js";
 
 describe("reply language detection", () => {
   test("detects current Indonesian informal messages", () => {
@@ -97,5 +98,59 @@ describe("tenant worker reliability", () => {
     expect(reconnectDelay(1, 0)).toBe(2_250);
     expect(reconnectDelay(2, 0.5)).toBe(6_000);
     expect(reconnectDelay(20, 1)).toBe(375_000);
+  });
+
+  test("keeps only the latest queued task and recovers after failure", async () => {
+    const queue = new ConversationTaskQueue();
+    const order: string[] = [];
+    let releaseFirst!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const first = queue.run("chat-a", async () => {
+      await blocked;
+      order.push("failed");
+      throw new Error("temporary failure");
+    });
+    await queue.run("chat-a", async () => {
+      order.push("stale");
+    });
+    await queue.run("chat-a", async () => {
+      order.push("latest");
+    });
+    releaseFirst();
+
+    await expect(first).rejects.toThrow("temporary failure");
+    expect(order).toEqual(["failed", "latest"]);
+
+    await queue.run("chat-a", async () => {
+      order.push("recovered");
+    });
+    expect(order).toEqual(["failed", "latest", "recovered"]);
+  });
+});
+
+describe("dashboard helpers", () => {
+  test("maps worker failures to error activity without exposing metadata", () => {
+    expect(
+      activityToLog({
+        id: "activity-1",
+        action: "ai_reply_failed",
+        metadata: { error: "sensitive provider detail" },
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ).toMatchObject({
+      id: "activity-1",
+      event: "ai_reply_failed",
+      status: "error",
+    });
+  });
+
+  test("calculates stable pagination totals", () => {
+    expect(pageCount(0, 10)).toBe(1);
+    expect(pageCount(10, 10)).toBe(1);
+    expect(pageCount(11, 10)).toBe(2);
+    expect(pageCount(101, 25)).toBe(5);
   });
 });

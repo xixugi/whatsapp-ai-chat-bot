@@ -39,12 +39,29 @@ export interface Conversation {
   manualOverride: boolean;
   takeoverUntil: string | null;
   updatedAt: string;
+  lastMessagePreview?: string | null;
+  lastMessageAt?: string | null;
+}
+
+export interface TenantActivity {
+  id: string;
+  action: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface ConversationPage {
+  items: Conversation[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface Snapshot {
   settings: TenantSettings;
   runtime: Runtime;
   conversations: Conversation[];
+  activity: TenantActivity[];
 }
 
 export interface AdminUser {

@@ -5,6 +5,7 @@ import { SectionTitle } from "../components/SectionTitle.js";
 import { WebhookLogPanel } from "../components/WebhookLogPanel.js";
 import { useI18n } from "../lib/i18n.js";
 import { AccountSettings } from "../components/AccountSettings.js";
+import { activityToLog } from "../lib/activity.js";
 
 const personaTemplate = `Kamu adalah asisten WhatsApp milik [NAMA KAMU].
 
@@ -30,11 +31,13 @@ import type { Snapshot, TenantSettings } from "../types.js";
 
 export function SettingsPage({
   settings,
+  activity = [],
   run,
   user,
   onUserUpdated,
 }: {
   settings: TenantSettings;
+  activity?: Snapshot["activity"];
   run: (action: () => Promise<Snapshot>, message?: string) => Promise<boolean>;
   user: import("../types.js").User;
   onUserUpdated: (user: import("../types.js").User) => void;
@@ -294,7 +297,10 @@ export function SettingsPage({
             </button>
           </div>
           <div className="mt-4">
-            <WebhookLogPanel logs={[]} />
+            <WebhookLogPanel
+              logs={activity.map(activityToLog)}
+              title={t("workspaceActivity")}
+            />
           </div>
         </aside>
       </form>

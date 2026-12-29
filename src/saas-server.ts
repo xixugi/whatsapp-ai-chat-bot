@@ -290,6 +290,33 @@ export class SaasServer {
       }
     });
 
+    app.get("/api/conversations", async (request, response, next) => {
+      try {
+        const input = z
+          .object({
+            q: z.string().trim().max(120).default(""),
+            mode: z.enum(["all", "ai", "human"]).default("all"),
+            kind: z.enum(["all", "direct", "group"]).default("all"),
+            sort: z.enum(["recent", "name"]).default("recent"),
+            page: z.coerce.number().int().min(1).default(1),
+            pageSize: z.coerce.number().int().min(5).max(50).default(10),
+          })
+          .parse(request.query);
+        response.json(
+          await this.repository.searchConversations(userOf(request).id, {
+            query: input.q,
+            mode: input.mode,
+            kind: input.kind,
+            sort: input.sort,
+            page: input.page,
+            pageSize: input.pageSize,
+          }),
+        );
+      } catch (error) {
+        next(error);
+      }
+    });
+
     app.get("/api/events", async (request, response, next) => {
       try {
         const userId = userOf(request).id;
@@ -796,10 +823,11 @@ export class SaasServer {
   }
 
   private async snapshot(userId: string) {
-    const [settings, runtime, conversations] = await Promise.all([
+    const [settings, runtime, conversations, activity] = await Promise.all([
       this.repository.getSettings(userId),
       this.repository.getWhatsAppRuntime(userId),
       this.repository.listConversations(userId),
+      this.repository.listTenantActivity(userId),
     ]);
     return {
       settings: {
@@ -816,6 +844,7 @@ export class SaasServer {
       },
       runtime,
       conversations,
+      activity,
     };
   }
 

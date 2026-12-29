@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import type {
+  TenantActivity,
   TenantConversation,
   TenantSettings,
   UserRecord,
@@ -601,6 +602,91 @@ export class TenantRepository {
         [userId],
       )
       .then((result) => result.rows);
+  }
+
+  async searchConversations(
+    userId: string,
+    options: {
+      query: string;
+      mode: "all" | "ai" | "human";
+      kind: "all" | "direct" | "group";
+      sort: "recent" | "name";
+      page: number;
+      pageSize: number;
+    },
+  ) {
+    const filters = ["c.user_id=$1"];
+    const values: unknown[] = [userId];
+    let parameter = 2;
+    if (options.query) {
+      filters.push(
+        `(COALESCE(c.display_name, '') ILIKE '%' || $${parameter} || '%' OR c.jid ILIKE '%' || $${parameter} || '%')`,
+      );
+      values.push(options.query);
+      parameter += 1;
+    }
+    if (options.mode !== "all") {
+      filters.push(`c.mode=$${parameter}`);
+      values.push(options.mode);
+      parameter += 1;
+    }
+    if (options.kind !== "all") {
+      filters.push(
+        options.kind === "group"
+          ? `c.jid LIKE '%@g.us'`
+          : `c.jid NOT LIKE '%@g.us'`,
+      );
+    }
+    const where = filters.join(" AND ");
+    const order =
+      options.sort === "name"
+        ? `lower(COALESCE(c.display_name, c.jid)) ASC`
+        : `c.updated_at DESC`;
+    const offset = (options.page - 1) * options.pageSize;
+    const [items, count] = await Promise.all([
+      this.pool.query<TenantConversation>(
+        `SELECT c.id, c.jid, c.display_name AS "displayName", c.mode,
+          c.manual_override AS "manualOverride",
+          c.takeover_until::text AS "takeoverUntil",
+          c.updated_at::text AS "updatedAt",
+          left(latest.body, 140) AS "lastMessagePreview",
+          latest.created_at::text AS "lastMessageAt"
+         FROM conversations c
+         LEFT JOIN LATERAL (
+           SELECT m.body, m.created_at
+           FROM messages m
+           WHERE m.conversation_id=c.id
+           ORDER BY m.created_at DESC
+           LIMIT 1
+         ) latest ON true
+         WHERE ${where}
+         ORDER BY ${order}
+         LIMIT $${parameter} OFFSET $${parameter + 1}`,
+        [...values, options.pageSize, offset],
+      ),
+      this.pool.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count FROM conversations c WHERE ${where}`,
+        values,
+      ),
+    ]);
+    return {
+      items: items.rows,
+      total: count.rows[0]?.count ?? 0,
+      page: options.page,
+      pageSize: options.pageSize,
+    };
+  }
+
+  async listTenantActivity(userId: string, limit = 30) {
+    const result = await this.pool.query<TenantActivity>(
+      `SELECT id, action, metadata, created_at::text AS "createdAt"
+       FROM audit_events
+       WHERE user_id=$1
+       ORDER BY created_at DESC
+       LIMIT $2`,
+      [userId, limit],
+    );
+    return result.rows;
   }
 
   async canAiReply(userId: string, jid: string) {

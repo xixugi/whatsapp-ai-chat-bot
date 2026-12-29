@@ -30,9 +30,14 @@ export class ConversationTaskQueue {
 
     this.active.add(jid);
     let nextTask: (() => Promise<void>) | undefined = task;
+    let firstError: unknown;
     try {
       while (nextTask) {
-        await nextTask();
+        try {
+          await nextTask();
+        } catch (error) {
+          firstError ??= error;
+        }
         nextTask = this.queued.get(jid);
         this.queued.delete(jid);
       }
@@ -40,6 +45,7 @@ export class ConversationTaskQueue {
       this.active.delete(jid);
       this.queued.delete(jid);
     }
+    if (firstError) throw firstError;
   }
 }
 
@@ -137,7 +143,9 @@ export class TenantWorker {
         });
       }
       if (update.connection === "open") {
+        const reconnectAttempts = this.reconnectAttempts;
         this.reconnectAttempts = 0;
+        await this.recordActivity("whatsapp_connected", { reconnectAttempts });
         await this.setRuntime({
           status: "connected",
           pairingQr: null,
@@ -164,6 +172,10 @@ export class TenantWorker {
         });
         if (isCurrentSocket) this.socket = undefined;
         if (isCurrentSocket && reconnect && !expectedLogout) {
+          await this.recordActivity("whatsapp_disconnected", {
+            reconnecting: true,
+          });
+          this.emitRuntime();
           this.scheduleReconnect();
         }
       }
@@ -243,6 +255,10 @@ export class TenantWorker {
         () =>
           void this.replyQueue.run(jid, () => this.generateReply(jid)).catch(
             async (error) => {
+              await this.recordActivity("ai_reply_failed", {
+                jid,
+                error: error instanceof Error ? error.message : String(error),
+              });
               await this.setRuntime({
                 lastError: error instanceof Error ? error.message : String(error),
               });
@@ -287,6 +303,11 @@ export class TenantWorker {
     await this.repository.recordMessage(this.userId, jid, "ai", response);
     await this.repository.touchConversation(this.userId, jid, {
       lastAiAt: new Date(),
+    });
+    await this.recordActivity("ai_reply_sent", {
+      jid,
+      contextMessages: context.length,
+      model: settings.geminiModel,
     });
     await this.setRuntime({ lastError: null });
     this.emitRuntime();
@@ -363,6 +384,10 @@ export class TenantWorker {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined;
       void this.connect().catch(async (error) => {
+        await this.recordActivity("whatsapp_reconnect_failed", {
+          attempt: this.reconnectAttempts,
+          error: error instanceof Error ? error.message : String(error),
+        });
         await this.setRuntime({
           status: "disconnected",
           pairingQr: null,
@@ -378,6 +403,20 @@ export class TenantWorker {
     if (!this.reconnectTimer) return;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
+  }
+
+  private async recordActivity(
+    action: string,
+    metadata: Record<string, unknown>,
+  ) {
+    try {
+      await this.repository.audit(this.userId, action, metadata);
+    } catch (error) {
+      this.logger.error(
+        { userId: this.userId, action, error },
+        "Failed to record worker activity",
+      );
+    }
   }
 
   private logWorkerError(error: unknown) {

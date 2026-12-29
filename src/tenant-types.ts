@@ -31,6 +31,15 @@ export interface TenantConversation {
   manualOverride: boolean;
   takeoverUntil: string | null;
   updatedAt: string;
+  lastMessagePreview?: string | null;
+  lastMessageAt?: string | null;
+}
+
+export interface TenantActivity {
+  id: string;
+  action: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
 }
 
 export interface WhatsAppRuntime {

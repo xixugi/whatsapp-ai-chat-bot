@@ -5,7 +5,7 @@ export type WebhookLog = {
   id: string;
   event: string;
   status: "success" | "warning" | "error";
-  latencyMs: number;
+  latencyMs?: number;
   createdAt: string;
   payload?: unknown;
 };
@@ -75,9 +75,11 @@ export function WebhookLogPanel({
                     <time className="ml-auto font-mono text-[10px] text-base-content/35">
                       {log.createdAt}
                     </time>
-                    <span className="font-mono text-[10px] text-accent">
-                      {log.latencyMs} ms
-                    </span>
+                    {log.latencyMs !== undefined && (
+                      <span className="font-mono text-[10px] text-accent">
+                        {log.latencyMs} ms
+                      </span>
+                    )}
                   </div>
                   {log.payload !== undefined && (
                     <pre className="mockup-code mt-3 max-h-44 overflow-auto font-mono text-[11px]">
