@@ -10,8 +10,10 @@ export function App() {
 
   if (dashboard.view === "loading") {
     return (
-      <div className="hero min-h-screen bg-base-200">
-        <span className="loading loading-dots loading-lg text-primary" />
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-base-200 text-base-content/50">
+        <span className="grid size-12 place-items-center rounded-xl bg-accent text-xl font-black text-accent-content">W</span>
+        <span className="loading loading-dots loading-sm text-accent" />
+        <p className="text-xs">Menyiapkan workspace</p>
       </div>
     );
   }

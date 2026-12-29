@@ -10,10 +10,8 @@ export function SectionTitle({
   return (
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div>
-        <p className="text-xs font-bold uppercase tracking-widest text-primary">
-          {eyebrow}
-        </p>
-        <h2 className="card-title mt-1 text-2xl">{title}</h2>
+        <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">{eyebrow}</p>
+        <h2 className="mt-1 text-xl font-semibold tracking-tight">{title}</h2>
       </div>
       {action}
     </div>

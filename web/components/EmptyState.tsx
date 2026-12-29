@@ -1,3 +1,5 @@
+import { Icon } from "./Icon.js";
+
 export function EmptyState({
   title,
   detail,
@@ -8,12 +10,12 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2 py-12 text-center">
-      <div className="avatar placeholder animate-bounce motion-reduce:animate-none">
-        <div className="w-12 rounded-box bg-base-200 text-base-content/40">↗</div>
-      </div>
-      <strong>{title}</strong>
-      <p className="max-w-md text-sm text-base-content/55">{detail}</p>
+    <div className="flex min-h-72 flex-col items-center justify-center gap-3 px-5 py-10 text-center">
+      <span className="grid size-12 place-items-center rounded-box border border-base-300 bg-base-200 text-base-content/45">
+        <Icon name="phone" />
+      </span>
+      <strong className="text-sm">{title}</strong>
+      <p className="max-w-xs text-xs leading-6 text-base-content/55">{detail}</p>
       {action}
     </div>
   );

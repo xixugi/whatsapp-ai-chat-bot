@@ -1,0 +1,94 @@
+import { Braces, CheckCircle2, Clock3, TriangleAlert, XCircle } from "lucide-react";
+
+export type WebhookLog = {
+  id: string;
+  event: string;
+  status: "success" | "warning" | "error";
+  latencyMs: number;
+  createdAt: string;
+  payload?: unknown;
+};
+
+const states = {
+  success: { icon: CheckCircle2, badge: "badge-success", label: "Berhasil" },
+  warning: { icon: TriangleAlert, badge: "badge-warning", label: "Peringatan" },
+  error: { icon: XCircle, badge: "badge-error", label: "Gagal" },
+};
+
+export function WebhookLogPanel({
+  logs,
+  title = "Log webhook",
+}: {
+  logs: WebhookLog[];
+  title?: string;
+}) {
+  return (
+    <article className="card card-border bg-base-100 shadow-xs">
+      <div className="card-body gap-4 p-5">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span className="grid size-9 place-items-center rounded-box bg-accent/10 text-accent">
+              <Braces aria-hidden="true" className="size-4" />
+            </span>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-base-content/40">
+                Developer
+              </p>
+              <h3 className="mt-1 font-semibold">{title}</h3>
+            </div>
+          </div>
+          <span className="badge badge-ghost border border-base-300 font-mono text-[10px]">
+            {logs.length} event
+          </span>
+        </div>
+
+        {logs.length === 0 ? (
+          <div className="flex min-h-32 items-center justify-center rounded-box border border-dashed border-base-300 bg-base-200/40 px-5 text-center">
+            <div>
+              <Clock3 aria-hidden="true" className="mx-auto size-5 text-base-content/25" />
+              <p className="mt-3 text-xs text-base-content/40">Belum ada event webhook.</p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col divide-y divide-base-300">
+            {logs.map((log) => {
+              const state = states[log.status];
+              const StateIcon = state.icon;
+              return (
+                <div className="py-4 first:pt-0 last:pb-0" key={log.id}>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <StateIcon
+                      aria-hidden="true"
+                      className={`size-4 ${
+                        log.status === "success"
+                          ? "text-success"
+                          : log.status === "warning"
+                            ? "text-warning"
+                            : "text-error"
+                      }`}
+                    />
+                    <span className="font-mono text-xs font-semibold">{log.event}</span>
+                    <span className={`badge badge-soft badge-sm ${state.badge}`}>
+                      {state.label}
+                    </span>
+                    <time className="ml-auto font-mono text-[10px] text-base-content/35">
+                      {log.createdAt}
+                    </time>
+                    <span className="font-mono text-[10px] text-accent">
+                      {log.latencyMs} ms
+                    </span>
+                  </div>
+                  {log.payload !== undefined && (
+                    <pre className="mockup-code mt-3 max-h-44 overflow-auto font-mono text-[11px]">
+                      <code>{JSON.stringify(log.payload, null, 2)}</code>
+                    </pre>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}

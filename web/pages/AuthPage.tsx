@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { post } from "../api.js";
 import { messageOf } from "../lib/format.js";
+import { Icon } from "../components/Icon.js";
+import { AiChatBubble } from "../components/AiChatBubble.js";
 
 export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -27,80 +29,117 @@ export function AuthPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
   }
 
   return (
-    <div className="min-h-screen bg-base-200 lg:grid lg:grid-cols-2">
-      <section className="hero hidden bg-neutral text-neutral-content lg:flex">
-        <div className="hero-content max-w-3xl flex-col items-start p-12">
-          <a className="flex items-center gap-3 text-xl font-bold" href="/">
-            <span className="btn btn-primary btn-square btn-sm pointer-events-none">W</span>
-            WhatsApp AI Chat Bot
-          </a>
-          <div className="my-auto">
-            <div className="badge badge-primary badge-outline mb-5 animate-pulse motion-reduce:animate-none">
-              Human-first automation
-            </div>
-            <h1 className="text-5xl font-bold leading-tight">
-              Kalau kamu lagi nggak bisa balas, biar pesan tetap ada yang jaga.
-            </h1>
-            <p className="py-6 text-lg opacity-70">
-              Hubungkan WhatsApp, atur persona, lalu aktifkan takeover hanya saat
-              kamu BRB. Kontrol manual tetap selalu jadi prioritas.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <div className="badge badge-lg">✓ QR di dashboard</div>
-              <div className="badge badge-lg">✓ API key milikmu</div>
-              <div className="badge badge-lg">✓ Pause per chat</div>
-            </div>
+    <div className="grid min-h-screen bg-base-200 lg:grid-cols-[1.08fr_.92fr]">
+      <section className="hidden min-h-screen flex-col overflow-hidden bg-neutral px-12 py-11 text-neutral-content lg:flex xl:px-20">
+        <a className="flex items-center gap-3 text-neutral-content" href="/">
+          <span className="grid size-10 place-items-center rounded-xl bg-accent font-black text-accent-content">W</span>
+          <div>
+            <strong className="block text-base">Wabot</strong>
+            <span className="block text-[10px] text-neutral-content/45">Human-first assistant</span>
           </div>
+        </a>
+
+        <div className="mt-[12vh] max-w-2xl">
+          <span className="badge badge-accent badge-outline gap-2 text-xs">
+            <span className="status status-success size-2" />
+            Tetap responsif, tetap jadi kamu
+          </span>
+          <h1 className="mt-6 text-5xl font-semibold leading-[1.05] tracking-[-0.04em] xl:text-6xl">
+            Pesan tetap terjaga saat kamu sedang tidak di tempat.
+          </h1>
+          <p className="mt-6 max-w-xl text-base leading-7 text-neutral-content/60">
+            Hubungkan WhatsApp, atur gaya balasan, lalu aktifkan bantuan AI hanya
+            untuk percakapan yang memang kamu inginkan.
+          </p>
+        </div>
+
+        <div className="card mt-12 max-w-2xl border border-white/10 bg-white/5 shadow-none" aria-hidden="true">
+          <div className="card-body gap-4 p-5">
+          <div className="flex items-center justify-between border-b border-white/10 pb-3 text-[10px] font-semibold uppercase tracking-widest text-neutral-content/55">
+            <span>Takeover aktif</span>
+            <span className="flex items-center gap-2 text-success"><i className="status status-success size-2" /> Live</span>
+          </div>
+          <AiChatBubble
+            message="Oke, nanti aku kabari lagi ya. Makasih!"
+            time="10:42"
+          />
+          <div className="stats stats-horizontal border border-white/10 bg-transparent shadow-none">
+            <div className="stat p-4"><span className="stat-title text-neutral-content/35">Chat aktif</span><strong className="stat-value text-xl text-neutral-content">18</strong></div>
+            <div className="stat p-4"><span className="stat-title text-neutral-content/35">Mode manual</span><strong className="stat-value text-xl text-neutral-content">03</strong></div>
+            <div className="stat p-4"><span className="stat-title text-neutral-content/35">Perangkat</span><strong className="stat-value text-lg text-neutral-content">Online</strong></div>
+          </div>
+          </div>
+        </div>
+
+        <div className="mt-auto flex flex-wrap gap-x-6 gap-y-3 pt-12 text-xs text-neutral-content/45">
+          <span className="flex items-center gap-2"><Icon name="check" className="size-4 text-success" /> QR langsung dari dashboard</span>
+          <span className="flex items-center gap-2"><Icon name="key" className="size-4 text-success" /> API key tetap milikmu</span>
+          <span className="flex items-center gap-2"><Icon name="chat" className="size-4 text-success" /> Kontrol per percakapan</span>
         </div>
       </section>
 
-      <section className="hero min-h-screen bg-base-100">
-        <div className="hero-content w-full max-w-lg flex-col items-stretch">
-          <div className="card w-full bg-base-100 shadow-2xl transition-shadow duration-300 hover:shadow-[0_25px_60px_-20px_rgba(0,0,0,0.35)]">
-            <div className="card-body">
-              <div className="mb-2">
-                <p className="text-xs font-bold uppercase tracking-widest text-primary">
-                  {mode === "login" ? "Selamat datang kembali" : "Buat workspace"}
-                </p>
-                <h2 className="card-title mt-1 text-3xl">
-                  {mode === "login" ? "Masuk ke akunmu" : "Mulai dengan akunmu"}
-                </h2>
-              </div>
+      <section className="flex min-h-screen flex-col bg-base-100 px-6 py-7 sm:px-10 lg:px-12 xl:px-20">
+        <div className="lg:hidden">
+          <a className="flex items-center gap-3" href="/">
+            <span className="grid size-10 place-items-center rounded-xl bg-accent font-black text-accent-content">W</span>
+            <div><strong className="block">Wabot</strong><span className="block text-[10px] text-base-content/45">Human-first assistant</span></div>
+          </a>
+        </div>
 
-              <div role="tablist" className="tabs tabs-box mb-4 grid grid-cols-2">
-                <button role="tab" className={`tab ${mode === "login" ? "tab-active" : ""}`} onClick={() => setMode("login")}>Login</button>
-                <button role="tab" className={`tab ${mode === "register" ? "tab-active" : ""}`} onClick={() => setMode("register")}>Daftar</button>
-              </div>
-
-              <a className="btn btn-outline w-full transition-transform hover:-translate-y-0.5" href="/api/auth/google">
-                <span className="text-info text-lg">G</span>
-                Lanjutkan dengan Google
-              </a>
-              <div className="divider">atau email</div>
-
-              <form className="flex flex-col gap-4" onSubmit={submit}>
-                {mode === "register" && (
-                  <label className="form-control">
-                    <span className="label-text mb-1">Nama</span>
-                    <input className="input input-bordered w-full" name="displayName" minLength={2} required autoComplete="name" placeholder="Nama panggilan" />
-                  </label>
-                )}
-                <label className="form-control">
-                  <span className="label-text mb-1">Email</span>
-                  <input className="input input-bordered w-full" name="email" type="email" required autoComplete="email" placeholder="kamu@example.com" />
-                </label>
-                <label className="form-control">
-                  <span className="label-text mb-1">Password</span>
-                  <input className="input input-bordered w-full" name="password" type="password" minLength={10} required autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder="Minimal 10 karakter" />
-                </label>
-                {error && <div role="alert" className="alert alert-error"><span>{error}</span></div>}
-                <button className="btn btn-primary mt-2 w-full" disabled={busy}>
-                  {busy && <span className="loading loading-spinner" />}
-                  {busy ? "Memproses…" : mode === "login" ? "Masuk" : "Buat akun"}
-                </button>
-              </form>
-            </div>
+        <div className="mx-auto my-auto w-full max-w-md py-12 lg:py-8">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">
+              {mode === "login" ? "Selamat datang kembali" : "Buat workspace"}
+            </p>
+            <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">{mode === "login" ? "Masuk ke akunmu" : "Mulai dari sini"}</h2>
+            <span className="mt-3 block text-sm leading-6 text-base-content/55">
+              {mode === "login"
+                ? "Kelola percakapan dan perangkat WhatsApp dari satu tempat."
+                : "Buat akun untuk menghubungkan WhatsApp dan menyiapkan AI."}
+            </span>
           </div>
+
+          <div className="tabs tabs-box mt-8 grid grid-cols-2 bg-base-200" role="tablist">
+            <button role="tab" className={`tab ${mode === "login" ? "tab-active bg-accent! text-accent-content!" : ""}`} onClick={() => setMode("login")}>Masuk</button>
+            <button role="tab" className={`tab ${mode === "register" ? "tab-active bg-accent! text-accent-content!" : ""}`} onClick={() => setMode("register")}>Daftar</button>
+          </div>
+
+          <a className="btn btn-outline mt-5 w-full font-medium" href="/api/auth/google">
+            <span className="text-base font-black text-info">G</span>
+            Lanjutkan dengan Google
+          </a>
+          <div className="divider text-[10px] uppercase tracking-widest text-base-content/35">atau gunakan email</div>
+
+          <form className="flex flex-col gap-4" onSubmit={submit}>
+            {mode === "register" && (
+              <label className="form-control gap-1.5">
+                <span className="label-text font-semibold">Nama lengkap</span>
+                <input className="input input-bordered w-full" name="displayName" minLength={2} required autoComplete="name" placeholder="Nama yang ingin ditampilkan" />
+              </label>
+            )}
+            <label className="form-control gap-1.5">
+              <span className="label-text font-semibold">Email</span>
+              <input className="input input-bordered w-full" name="email" type="email" required autoComplete="email" placeholder="kamu@example.com" />
+            </label>
+            <label className="form-control gap-1.5">
+              <span className="label-text font-semibold">Password</span>
+              <input className="input input-bordered w-full" name="password" type="password" minLength={10} required autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder="Minimal 10 karakter" />
+            </label>
+            {error && <div role="alert" className="alert alert-error text-sm">{error}</div>}
+            <button className="btn btn-accent mt-2 w-full justify-between" disabled={busy}>
+              <span>{busy ? "Memproses..." : mode === "login" ? "Masuk ke workspace" : "Buat akun"}</span>
+              {!busy && <Icon name="arrow" className="size-4" />}
+            </button>
+          </form>
+
+          <p className="mx-2 mt-6 text-center text-[10px] leading-5 text-base-content/35">
+            Dengan melanjutkan, kamu tetap memegang kontrol penuh atas data dan
+            percakapan di workspace.
+          </p>
+        </div>
+        <div className="flex items-center justify-between text-[10px] text-base-content/40">
+          <span>© 2026 Wabot</span>
+          <a className="link-hover" href="mailto:support@xixugi.io">Butuh bantuan?</a>
         </div>
       </section>
     </div>

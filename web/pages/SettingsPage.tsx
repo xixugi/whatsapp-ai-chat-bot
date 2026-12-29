@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, put } from "../api.js";
+import { Icon } from "../components/Icon.js";
 import { SectionTitle } from "../components/SectionTitle.js";
+import { WebhookLogPanel } from "../components/WebhookLogPanel.js";
 import type { Snapshot, TenantSettings } from "../types.js";
 
 export function SettingsPage({
@@ -55,63 +57,90 @@ export function SettingsPage({
   }
 
   return (
-    <section className="card bg-base-100 shadow">
-      <div className="card-body">
+    <section className="flex flex-col gap-6">
+      <div className="flex flex-col justify-between gap-5 xl:flex-row xl:items-end xl:gap-12">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">Konfigurasi workspace</p>
+          <h2 className="mt-2 max-w-2xl text-3xl font-semibold leading-tight tracking-tight xl:text-4xl">Atur AI sesuai cara kamu berkomunikasi.</h2>
+        </div>
+        <p className="max-w-sm text-xs leading-6 text-base-content/55">
+          Kunci API disimpan terenkripsi. Perubahan hanya berlaku untuk workspace
+          ini.
+        </p>
+      </div>
+
+      <form className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_330px]" onSubmit={save}>
+        <div className="flex flex-col gap-4">
+          <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
         <SectionTitle
-          eyebrow="Workspace"
-          title="Pengaturan AI"
+          eyebrow="Model & persona"
+          title="Konfigurasi AI"
           action={
-            <div className={`badge ${settings.geminiKeyConfigured ? "badge-success" : "badge-ghost"}`}>
+            <span className={`badge gap-2 border text-[10px] font-semibold ${settings.geminiKeyConfigured ? "badge-success badge-soft" : "badge-ghost border-base-300"}`}>
+              <i className={`status size-2 ${settings.geminiKeyConfigured ? "status-success" : "status-neutral"}`} />
               {settings.geminiKeyConfigured ? "Key tersimpan" : "Key belum diisi"}
-            </div>
+            </span>
           }
         />
 
-        <form className="mt-4 grid gap-5 md:grid-cols-2" onSubmit={save}>
-          <label className="form-control">
-            <span className="label-text mb-1">Gemini API key</span>
-            <input className="input input-bordered w-full transition-shadow focus:shadow-md" value={apiKey} onChange={(event) => setApiKey(event.target.value)} type="password" placeholder={settings.geminiKeyConfigured ? "•••• key sudah tersimpan" : "AIza..."} autoComplete="off" />
-            <span className="label-text-alt mt-1 text-base-content/50">Disimpan terenkripsi. Kosongkan bila tidak ingin mengubah key.</span>
+        <div className="mt-7 grid gap-5 md:grid-cols-2">
+          <label className="form-control gap-1.5">
+            <span className="label-text font-semibold">Gemini API key</span>
+            <div className="input input-bordered flex items-center gap-2">
+              <Icon name="key" className="size-4 text-base-content/40" />
+              <input className="min-w-0 flex-1 bg-transparent font-mono text-xs outline-none" value={apiKey} onChange={(event) => setApiKey(event.target.value)} type="password" placeholder={settings.geminiKeyConfigured ? "Key sudah tersimpan" : "AIza..."} autoComplete="off" />
+            </div>
+            <small className="text-[9px] leading-4 text-base-content/40">Kosongkan bila tidak ingin mengubah key.</small>
           </label>
-          <label className="form-control">
-            <span className="label-text mb-1">Model Gemini</span>
+          <label className="form-control gap-1.5">
+            <span className="label-text font-semibold">Model Gemini</span>
             <input className="input input-bordered w-full" value={model} onChange={(event) => setModel(event.target.value)} />
           </label>
-          <label className="form-control md:col-span-2">
-            <span className="label-text mb-1">Persona tambahan</span>
-            <textarea className="textarea textarea-bordered w-full" rows={5} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Contoh: panggil teman hanya jika gaya pesannya santai…" />
+          <label className="form-control gap-1.5 md:col-span-2">
+            <span className="label-text font-semibold">Persona tambahan</span>
+            <textarea className="textarea textarea-bordered min-h-40 w-full leading-6" rows={7} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Jelaskan gaya bahasa, batasan, dan konteks yang perlu dipahami AI..." />
+            <small className="text-[9px] leading-4 text-base-content/40">Gunakan instruksi ringkas dan spesifik agar hasil tetap konsisten.</small>
           </label>
-          <label className="form-control">
-            <span className="label-text mb-1">Debounce pesan (ms)</span>
-            <input className="input input-bordered w-full" type="number" min={0} max={30000} value={debounce} onChange={(event) => setDebounce(Number(event.target.value))} />
-          </label>
-          <label className="form-control">
-            <span className="label-text mb-1">Nomor yang diizinkan</span>
-            <input className="input input-bordered w-full" value={allowedJids} onChange={(event) => setAllowedJids(event.target.value)} placeholder="62812@s.whatsapp.net, 62813@s.whatsapp.net" />
-            <span className="label-text-alt mt-1 text-base-content/50">Kosongkan untuk mengizinkan semua chat pribadi.</span>
-          </label>
+        </div>
+          </article>
 
-          <div className="grid gap-3 md:col-span-2 md:grid-cols-2">
-            <label className="label cursor-pointer justify-start gap-4 rounded-box border border-base-300 p-4 transition-all hover:border-primary hover:bg-primary/5">
-              <input className="toggle toggle-primary" type="checkbox" checked={autoPause} onChange={(event) => setAutoPause(event.target.checked)} />
-              <span>
-                <strong>Pause otomatis saat aku balas</strong>
-                <small className="block text-base-content/55">AI berhenti untuk chat itu setelah balasan manual.</small>
-              </span>
-            </label>
-            <label className="label cursor-pointer justify-start gap-4 rounded-box border border-base-300 p-4 transition-all hover:border-primary hover:bg-primary/5">
-              <input className="toggle toggle-primary" type="checkbox" checked={allowGroups} onChange={(event) => setAllowGroups(event.target.checked)} />
-              <span>
-                <strong>Izinkan grup</strong>
-                <small className="block text-base-content/55">Nonaktif secara default untuk mencegah balasan tak disengaja.</small>
-              </span>
-            </label>
-          </div>
+          <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
+            <SectionTitle eyebrow="Batas interaksi" title="Aturan percakapan" />
+            <div className="mt-7 grid gap-5 md:grid-cols-2">
+              <label className="form-control gap-1.5">
+                <span className="label-text font-semibold">Debounce pesan</span>
+                <div className="input input-bordered flex items-center gap-2">
+                  <input className="min-w-0 flex-1 bg-transparent outline-none" type="number" min={0} max={30000} value={debounce} onChange={(event) => setDebounce(Number(event.target.value))} />
+                  <span className="text-xs text-base-content/40">ms</span>
+                </div>
+                <small className="text-[9px] leading-4 text-base-content/40">Waktu tunggu sebelum AI menyusun balasan.</small>
+              </label>
+              <label className="form-control gap-1.5">
+                <span className="label-text font-semibold">Nomor yang diizinkan</span>
+                <input className="input input-bordered w-full" value={allowedJids} onChange={(event) => setAllowedJids(event.target.value)} placeholder="62812@s.whatsapp.net" />
+                <small className="text-[9px] leading-4 text-base-content/40">Kosongkan untuk mengizinkan semua chat pribadi.</small>
+              </label>
+            </div>
+          </article>
+        </div>
 
-          <div className="card-actions justify-end md:col-span-2">
+        <aside className="xl:sticky xl:top-24">
+          <article className="card card-border bg-base-100 p-5 pb-3 shadow-xs sm:p-6 sm:pb-3">
+            <SectionTitle eyebrow="Perilaku" title="Kontrol otomatis" />
+            <label className="label mt-5 cursor-pointer items-start justify-between gap-4 border-t border-base-200 px-0 py-5">
+              <span className="label-text max-w-60"><strong className="block text-xs">Pause saat aku membalas</strong><small className="mt-1 block text-[9px] leading-4 text-base-content/45">AI berhenti untuk chat tersebut setelah balasan manual.</small></span>
+              <input className="toggle toggle-accent" type="checkbox" checked={autoPause} onChange={(event) => setAutoPause(event.target.checked)} />
+            </label>
+            <label className="label cursor-pointer items-start justify-between gap-4 border-t border-base-200 px-0 py-5">
+              <span className="label-text max-w-60"><strong className="block text-xs">Izinkan balasan grup</strong><small className="mt-1 block text-[9px] leading-4 text-base-content/45">Nonaktif secara default untuk mencegah balasan tak disengaja.</small></span>
+              <input className="toggle toggle-accent" type="checkbox" checked={allowGroups} onChange={(event) => setAllowGroups(event.target.checked)} />
+            </label>
+          </article>
+
+          <div className="mt-4 flex flex-col-reverse gap-3 rounded-box border border-base-300 bg-base-100 p-3 sm:flex-row sm:items-center sm:justify-between">
             {settings.geminiKeyConfigured && (
               <button
-                className="btn btn-ghost text-error"
+                className="btn btn-ghost btn-sm text-error"
                 type="button"
                 onClick={() => {
                   if (confirm("Hapus Gemini API key dari akun ini?")) {
@@ -125,13 +154,16 @@ export function SettingsPage({
                 Hapus API key
               </button>
             )}
-            <button className="btn btn-primary" disabled={busy}>
-              {busy && <span className="loading loading-spinner" />}
-              {busy ? "Menyimpan…" : "Simpan pengaturan"}
+            <button className="btn btn-accent sm:ml-auto" disabled={busy}>
+              <span>{busy ? "Menyimpan..." : "Simpan perubahan"}</span>
+              {!busy && <Icon name="check" className="size-4" />}
             </button>
           </div>
-        </form>
-      </div>
+          <div className="mt-4">
+            <WebhookLogPanel logs={[]} />
+          </div>
+        </aside>
+      </form>
     </section>
   );
 }

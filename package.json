@@ -22,12 +22,15 @@
     "bun": ">=1.2"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "@fontsource-variable/plus-jakarta-sans": "^6.0.1",
     "@vitejs/plugin-react": "^6.4.0",
     "@whiskeysockets/baileys": "latest",
     "argon2": "^0.45.3",
     "cookie-parser": "^1.4.7",
     "dotenv": "latest",
     "express": "latest",
+    "lucide-react": "^1.96.0",
     "pg": "^8.23.1",
     "pino": "latest",
     "qrcode-terminal": "latest",

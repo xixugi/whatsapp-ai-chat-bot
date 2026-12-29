@@ -1,4 +1,60 @@
 @import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/jetbrains-mono";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", Inter, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
+  --color-canvas: #090d16;
+  --color-surface: #131b2e;
+  --color-whatsapp: #25d366;
+  --obsidian-primary: #111827;
+  --obsidian-accent: #22c55e;
+  --obsidian-canvas: #090d16;
+  --obsidian-surface: #131b2e;
+  --obsidian-text: #f9fafb;
+  --obsidian-muted: #94a3b8;
+  --obsidian-success: #16a34a;
+  --obsidian-warning: #d97706;
+  --obsidian-error: #dc2626;
+  --obsidian-connected: #25d366;
+}
+
 @plugin "daisyui" {
-  themes: forest --default, light;
+  themes: obsidian --default;
+}
+
+@plugin "daisyui/theme" {
+  name: "obsidian";
+  default: true;
+  prefersdark: true;
+  color-scheme: dark;
+  --color-base-100: #131b2e;
+  --color-base-200: #090d16;
+  --color-base-300: #24314a;
+  --color-base-content: #f9fafb;
+  --color-primary: #111827;
+  --color-primary-content: #f9fafb;
+  --color-secondary: #334155;
+  --color-secondary-content: #f9fafb;
+  --color-accent: #22c55e;
+  --color-accent-content: #07120b;
+  --color-neutral: #111827;
+  --color-neutral-content: #f9fafb;
+  --color-info: #38bdf8;
+  --color-info-content: #071219;
+  --color-success: #16a34a;
+  --color-success-content: #f0fdf4;
+  --color-warning: #d97706;
+  --color-warning-content: #fff7ed;
+  --color-error: #dc2626;
+  --color-error-content: #fef2f2;
+  --radius-selector: 0.5rem;
+  --radius-field: 0.625rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
 }

@@ -3,11 +3,12 @@ import { firstName, initials } from "../lib/format.js";
 import { readTab, setTab, type DashboardTab } from "../lib/navigation.js";
 import type { Snapshot, User } from "../types.js";
 import { ConnectionPill } from "./ConnectionPill.js";
+import { Icon } from "./Icon.js";
 
-const tabs: Array<{ id: DashboardTab; label: string; icon: string }> = [
-  { id: "overview", label: "Overview", icon: "⌂" },
-  { id: "conversations", label: "Percakapan", icon: "◫" },
-  { id: "settings", label: "Pengaturan", icon: "⚙" },
+const tabs: Array<{ id: DashboardTab; label: string; icon: "activity" | "chat" | "settings" }> = [
+  { id: "overview", label: "Ringkasan", icon: "activity" },
+  { id: "conversations", label: "Percakapan", icon: "chat" },
+  { id: "settings", label: "Pengaturan", icon: "settings" },
 ];
 
 export function DashboardShell({
@@ -34,55 +35,53 @@ export function DashboardShell({
   }, []);
 
   return (
-    <div className="drawer lg:drawer-open min-h-screen bg-base-200">
+    <div className="drawer min-h-screen bg-base-200 lg:drawer-open">
       <input id="dashboard-drawer" type="checkbox" className="drawer-toggle" />
       <div className="drawer-content flex min-w-0 flex-col">
-        <header className="navbar sticky top-0 z-20 border-b border-base-300 bg-base-100/95 px-4 backdrop-blur lg:px-8">
-          <div className="flex-none lg:hidden">
-            <label htmlFor="dashboard-drawer" aria-label="Buka menu" className="btn btn-square btn-ghost">
-              <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor">
-                <path d="M4 6h16M4 12h16M4 18h16" strokeWidth="2" />
-              </svg>
+        <header className="navbar sticky top-0 z-20 h-[76px] gap-4 border-b border-base-300 bg-base-100/95 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+          <div className="lg:hidden">
+            <label htmlFor="dashboard-drawer" aria-label="Buka menu" className="btn btn-square btn-ghost btn-sm">
+              <Icon name="menu" />
             </label>
           </div>
-          <div className="flex-1">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="hidden size-9 place-items-center rounded-lg bg-accent font-black text-accent-content sm:grid lg:hidden">W</span>
             <div>
-              <p className="text-xs font-bold uppercase tracking-widest text-primary">
-                Workspace pribadi
-              </p>
-              <h1 className="text-2xl font-bold">Halo, {firstName(user.displayName)}</h1>
+              <p className="text-[9px] font-bold uppercase tracking-[0.13em] text-base-content/40 max-sm:hidden">Workspace pribadi</p>
+              <h1 className="text-base font-semibold tracking-tight sm:text-lg">Halo, {firstName(user.displayName)}</h1>
             </div>
           </div>
           <ConnectionPill status={snapshot.runtime.status} />
         </header>
 
-        <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 p-4 pb-24 lg:p-8">
-          <div className="pointer-events-none fixed left-1/2 top-20 z-50 w-[min(90vw,520px)] -translate-x-1/2">
+        <main className="mx-auto w-full max-w-[1320px] px-4 py-6 pb-24 sm:px-6 lg:px-9 lg:py-9">
+          <div className="toast toast-top toast-center top-20 z-50 w-[min(500px,calc(100vw-32px))]">
             {error && (
-              <div role="alert" className="alert alert-error pointer-events-auto shadow-lg">
-                <span>{error}</span>
+              <div role="alert" className="alert alert-error text-sm shadow-lg">
+                {error}
               </div>
             )}
             {!error && notice && (
-              <div role="status" className="alert alert-success pointer-events-auto shadow-lg">
-                <span>{notice}</span>
+              <div role="status" className="alert alert-success text-sm shadow-lg">
+                <Icon name="check" className="size-4" />
+                {notice}
               </div>
             )}
           </div>
 
-          <div key={tab} className="transition-opacity duration-300">
+          <div key={tab}>
             {children(tab)}
           </div>
         </main>
 
-        <nav className="dock z-20 border-t border-base-300 bg-base-100 lg:hidden">
+        <nav className="dock z-20 border-t border-base-300 bg-base-100/95 backdrop-blur-lg lg:hidden">
           {tabs.map((item) => (
             <button
-              className={tab === item.id ? "dock-active" : ""}
+              className={tab === item.id ? "dock-active text-accent" : ""}
               onClick={() => setTab(item.id)}
               key={item.id}
             >
-              <span className="text-lg">{item.icon}</span>
+              <Icon name={item.icon} />
               <span className="dock-label">{item.label}</span>
             </button>
           ))}
@@ -91,39 +90,41 @@ export function DashboardShell({
 
       <div className="drawer-side z-30">
         <label htmlFor="dashboard-drawer" aria-label="Tutup menu" className="drawer-overlay" />
-        <aside className="menu flex min-h-full w-64 flex-nowrap bg-neutral p-5 text-neutral-content">
-          <a className="mb-8 flex items-center gap-3 px-2 text-lg font-bold" href="/dashboard">
-            <span className="btn btn-primary btn-square btn-sm pointer-events-none">W</span>
-            WA AI Bot
-          </a>
-          <nav className="flex flex-1 flex-col gap-2">
+        <aside className="flex min-h-full w-[246px] flex-col border-r border-neutral-content/5 bg-neutral p-5 text-neutral-content">
+          <div className="flex items-center gap-3 px-2">
+            <span className="grid size-10 place-items-center rounded-xl bg-accent font-black text-accent-content">W</span>
+            <div>
+              <strong className="block text-base">Wabot</strong>
+              <span className="block text-[10px] text-neutral-content/40">Human-first assistant</span>
+            </div>
+          </div>
+
+          <nav className="menu mt-11 flex-1 gap-1 px-0">
+            <p className="menu-title text-neutral-content/30">Workspace</p>
             {tabs.map((item) => (
               <button
-                className={`btn justify-start border-0 ${
-                  tab === item.id ? "btn-active btn-primary" : "btn-ghost"
-                }`}
+                className={`btn h-11 justify-start border-0 font-medium ${tab === item.id ? "btn-accent" : "btn-ghost text-neutral-content/60 hover:text-neutral-content"}`}
                 onClick={() => setTab(item.id)}
                 key={item.id}
               >
-                <span className="text-lg">{item.icon}</span>
-                {item.label}
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+                <Icon name="chevron" className={`ml-auto size-4 ${tab === item.id ? "opacity-60" : "opacity-0"}`} />
               </button>
             ))}
           </nav>
-          <div className="rounded-box bg-base-100/10 p-3">
+
+          <div className="mt-6 border-t border-neutral-content/10 px-1 pt-5">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="avatar placeholder">
-                <div className="w-10 rounded-lg bg-primary text-primary-content">
-                  <span>{initials(user.displayName)}</span>
-                </div>
-              </div>
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-neutral-content/10 text-[10px] font-bold">{initials(user.displayName)}</span>
               <div className="min-w-0">
-                <p className="truncate font-semibold">{user.displayName}</p>
-                <p className="truncate text-xs opacity-60">{user.email}</p>
+                <p className="truncate text-xs font-semibold">{user.displayName}</p>
+                <span className="block truncate text-[9px] text-neutral-content/35">{user.email}</span>
               </div>
             </div>
-            <button className="btn btn-ghost btn-sm mt-3 w-full" onClick={onLogout}>
-              Keluar
+            <button className="btn btn-ghost btn-sm mt-3 w-full justify-start px-0 text-neutral-content/40" onClick={onLogout}>
+              <Icon name="logout" className="size-4" />
+              Keluar dari workspace
             </button>
           </div>
         </aside>
