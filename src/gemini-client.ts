@@ -19,6 +19,11 @@ interface GeminiResponse {
   };
 }
 
+export interface GeminiContent {
+  role: "user" | "model";
+  parts: Array<{ text: string }>;
+}
+
 type ReplyLanguage = "indonesian" | "javanese" | "other";
 
 const DEFAULT_SYSTEM_PROMPT = `Kamu menangani WhatsApp pribadi saat pemiliknya sedang tidak sempat membalas.
@@ -50,6 +55,9 @@ export class GeminiClient {
     const latestIncoming = [...messages]
       .reverse()
       .find((message) => message.role === "contact")?.text ?? "";
+    if (!latestIncoming) {
+      throw new Error("Tidak ada pesan kontak yang dapat dibalas");
+    }
     const replyLanguage = detectReplyLanguage(latestIncoming);
     const languageInstruction = languageInstructionFor(replyLanguage);
     const endpoint = new URL(
@@ -72,12 +80,7 @@ export class GeminiClient {
             },
           ],
         },
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: latestIncoming }],
-          },
-        ],
+        contents: buildGeminiContents(messages),
         generationConfig: {
           temperature: 0.7,
           maxOutputTokens: 300,
@@ -152,6 +155,27 @@ export class GeminiClient {
     }
     return rewritten;
   }
+}
+
+export function buildGeminiContents(
+  messages: ConversationMessage[],
+): GeminiContent[] {
+  const contents: GeminiContent[] = [];
+
+  for (const message of messages) {
+    const text = message.text.trim();
+    if (!text) continue;
+    const role = message.role === "contact" ? "user" : "model";
+    const previous = contents.at(-1);
+
+    if (previous?.role === role) {
+      previous.parts[0]!.text += `\n\n${text}`;
+    } else {
+      contents.push({ role, parts: [{ text }] });
+    }
+  }
+
+  return contents;
 }
 
 const JAVANESE_MARKERS = [
