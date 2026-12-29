@@ -290,20 +290,176 @@ Tidak ada `GEMINI_API_KEY` global. Setiap user memasukkan API key Gemini di dash
 
 ### Google
 
-Di Google Cloud Console:
+#### 1. Buka Google Cloud Console
 
-1. Buat OAuth Client tipe **Web application**.
-2. Tambahkan Authorized redirect URI:
+Buka `https://console.cloud.google.com/`, pilih proyek yang benar, atau klik
+project selector lalu **New Project** untuk membuat proyek khusus Wabot.
+
+Pastikan akun Google yang dipakai memiliki akses Owner/Editor pada proyek.
+
+#### 2. Konfigurasi OAuth consent screen
+
+1. Buka **APIs & Services → OAuth consent screen**.
+2. Pilih **Google Auth Platform → Get started** jika layar awal muncul.
+3. Pilih **External** untuk **User Type**.
+4. Isi informasi aplikasi:
+   - App name: `Wabot`
+   - User support email: email pengelola
+   - Developer contact email: email pengelola
+5. Klik **Save and Continue**.
+
+Untuk penggunaan produksi, tambahkan domain utama `xixugi.io` pada
+**Authorized domains** ketika field tersebut tersedia.
+
+#### 3. Tambahkan scope
+
+Pada langkah **Scopes**, klik **Add or Remove Scopes** lalu pilih:
 
 ```text
-https://domain-anda.com/api/auth/google/callback
+openid
+email
+profile
 ```
 
-3. Isi client ID/secret.
-4. Set `APP_URL` dan `GOOGLE_REDIRECT_URI`.
-5. Rebuild/restart aplikasi.
+Nama yang biasanya muncul di Google Cloud:
 
-Jangan isi secret Google di frontend.
+```text
+openid
+.../auth/userinfo.email
+.../auth/userinfo.profile
+```
+
+Klik **Update**, lalu **Save and Continue**.
+
+#### 4. Atur test user
+
+Jika aplikasi masih berstatus **Testing**:
+
+1. Buka tab **Audience** atau langkah **Test users**.
+2. Klik **Add users**.
+3. Tambahkan email Google yang akan dipakai untuk mencoba login.
+
+Jika menggunakan mode **Production**, test user tidak diperlukan, tetapi aplikasi
+perlu sesuai ketentuan consent Google dan mungkin memerlukan proses verifikasi.
+Untuk deployment awal, mode Testing dengan test user lebih cepat.
+
+#### 5. Buat OAuth client
+
+1. Buka **APIs & Services → Credentials**.
+2. Klik **Create Credentials → OAuth client ID**.
+3. Pilih Application type: **Web application**.
+4. Nama client: `Wabot Production`.
+5. Pada **Authorized JavaScript origins**, klik **Add URI**:
+
+```text
+https://wabot.xixugi.io
+```
+
+6. Pada **Authorized redirect URIs**, klik **Add URI**:
+
+```text
+https://wabot.xixugi.io/api/auth/google/callback
+```
+
+7. Klik **Create**.
+8. Salin **Client ID** dan **Client secret**.
+
+Nilai redirect harus persis, termasuk `https`, nama host, path, dan tidak boleh
+diakhiri slash tambahan.
+
+#### 6. Isi konfigurasi server
+
+Edit `.env` pada server:
+
+```dotenv
+APP_URL=https://wabot.xixugi.io
+GOOGLE_CLIENT_ID=<client-id-dari-google>
+GOOGLE_CLIENT_SECRET=<client-secret-dari-google>
+GOOGLE_REDIRECT_URI=https://wabot.xixugi.io/api/auth/google/callback
+```
+
+`GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` hanya berada di backend. Jangan
+menambahkan prefix `VITE_`, mengirimnya ke frontend, atau meng-commit `.env`.
+
+#### 7. Restart container
+
+```bash
+docker compose up -d --force-recreate app
+docker compose ps
+docker compose logs app --tail=50
+```
+
+Jangan hanya me-reload Nginx. Environment aplikasi hanya dibaca saat container
+dimulai.
+
+#### 8. Uji login
+
+1. Buka:
+
+```text
+https://wabot.xixugi.io
+```
+
+2. Klik **Lanjutkan dengan Google**.
+3. Pilih akun yang sudah didaftarkan sebagai test user jika aplikasi masih
+   berada dalam mode Testing.
+4. Setujui consent screen.
+5. Browser harus kembali ke:
+
+```text
+https://wabot.xixugi.io/dashboard
+```
+
+#### 9. Troubleshooting
+
+##### `redirect_uri_mismatch`
+
+Periksa bahwa nilai berikut sama persis dengan Authorized redirect URI di
+Google Cloud:
+
+```text
+https://wabot.xixugi.io/api/auth/google/callback
+```
+
+Pastikan tidak memakai `http`, tidak memakai `www` kecuali memang didaftarkan,
+dan tidak menambahkan slash pada akhir URI.
+
+##### `access_denied` atau `Error 403: access_denied`
+
+Jika consent screen masih Testing, tambahkan akun yang dipakai sebagai login ke
+**Test users**, lalu coba kembali.
+
+##### `Google OAuth belum dikonfigurasi`
+
+Periksa ketiga environment variable berikut di `.env`:
+
+```bash
+grep '^GOOGLE_' .env
+```
+
+Jika nilainya sudah benar, recreate container:
+
+```bash
+docker compose up -d --force-recreate app
+```
+
+##### Login kembali ke halaman auth dengan `authError=google`
+
+Periksa log backend untuk respons token/profile:
+
+```bash
+docker compose logs app --tail=100
+```
+
+Penyebab umum:
+
+- client secret tidak cocok;
+- callback URI berbeda;
+- akun Google tidak berada dalam Test users;
+- email Google belum terverifikasi.
+
+Client secret yang pernah dibocorkan di chat, screenshot, issue, atau repository
+harus di-rotate dari Google Cloud Console lalu diganti di `.env`.
 
 ## Alur Pengguna
 
