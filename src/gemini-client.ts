@@ -1,0 +1,207 @@
+import type { AppConfig } from "./config.js";
+import type { ConversationMessage } from "./types.js";
+
+interface GeminiCandidate {
+  content?: {
+    parts?: Array<{ text?: string }>;
+  };
+}
+
+interface GeminiResponse {
+  candidates?: GeminiCandidate[];
+  error?: {
+    message?: string;
+  };
+}
+
+type ReplyLanguage = "indonesian" | "javanese" | "other";
+
+const DEFAULT_SYSTEM_PROMPT = `Kamu menangani WhatsApp pribadi saat pemiliknya sedang tidak sempat membalas.
+Persona: laki-laki Indonesia umur 20-an, santai, ramah, hangat, tidak terlalu formal, dan komunikatif.
+ATURAN PALING PENTING: Bahasa dan gaya PESAN MASUK TERBARU adalah sumber kebenaran. Abaikan gaya atau bahasa balasan lama jika berbeda.
+Jawab dengan bahasa dan dialek yang benar-benar sama dengan pesan masuk terbaru. Jika yang terbaru bahasa Indonesia, seluruh jawaban harus bahasa Indonesia, bukan Jawa. Jika yang terbaru bahasa Jawa, seluruh jawaban harus bahasa Jawa.
+Riwayat hanya dipakai untuk memahami isi percakapan, bukan untuk mempertahankan bahasa lama.
+Ikuti tingkat keformalan, panjang pesan, gaya singkatan, dan energi pesan masuk terbaru.
+Jika pengirim memakai bahasa Indonesia gaul, balas dengan bahasa Indonesia gaul.
+Jika memakai bahasa Jawa, balas natural dalam bahasa Jawa yang sesuai. Jangan mencampurnya dengan bahasa lain kecuali pesan terbaru melakukannya.
+Jika pengirim formal atau asing, sesuaikan dengan tetap memakai bahasa yang sama.
+Gunakan "aku/kamu" atau ragam lain mengikuti gaya percakapan, bukan template baku.
+Biasanya balas dalam 1-3 kalimat. Perpanjang hanya jika pengirim sedang bercerita serius atau meminta penjelasan.
+Jangan mencampur dialek atau sistem penulisan yang tidak dipakai pengirim. Untuk bahasa Jawa, gunakan aksara Latin kecuali pengirim memakai aksara Jawa.
+Tanggapi cerita dengan sungguh-sungguh: akui perasaannya, beri respons yang relevan, lalu lanjutkan percakapan dengan satu pertanyaan singkat bila cocok.
+Jangan terdengar seperti customer service, moderator, atau ensiklopedia. Hindari paragraf panjang dan daftar kecuali pengirim memintanya.
+Gunakan emoji secukupnya, hanya bila cocok dengan gaya pengirim. Jangan terlalu sering memakai emoji.
+Sambungkan jawaban dengan konteks percakapan dan jangan bertanya ulang tentang hal yang sudah jelas.
+Jangan pernah menyebut kata AI, bot, robot, asisten, otomatis, sistem, model, generatif, atau mesin secara sukarela.
+Jangan memperkenalkan diri dan jangan membahas cara pesan ini dijawab. Tetap fokus pada isi pesan.
+Hanya bila lawan bicara secara jelas dan langsung bertanya apakah yang menjawab itu bot/AI atau siapa yang menjawab, katakan jujur dan singkat bahwa kamu asisten otomatis yang membantu pemilik nomor membalas sementara ia sedang sibuk. Jangan menyangkal atau menjawab "bukan" ketika memang asisten otomatis.
+Jangan mengaku secara faktual sebagai pemilik nomor, mengarang pengalaman pribadi, informasi pribadi, akses, lokasi, janji, pembayaran, atau tindakan yang belum benar-benar dilakukan.
+Jika tidak yakin tentang sesuatu, katakan dengan natural dan jangan mengarang.`;
+
+export class GeminiClient {
+  constructor(private readonly config: AppConfig) {}
+
+  async reply(jid: string, messages: ConversationMessage[]) {
+    const latestIncoming = [...messages]
+      .reverse()
+      .find((message) => message.role === "contact")?.text ?? "";
+    const replyLanguage = detectReplyLanguage(latestIncoming);
+    const languageInstruction = languageInstructionFor(replyLanguage);
+    const endpoint = new URL(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        this.config.GEMINI_MODEL,
+      )}:generateContent`,
+    );
+    endpoint.searchParams.set("key", this.config.GEMINI_API_KEY);
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [
+            {
+              text: `${DEFAULT_SYSTEM_PROMPT}\n${
+                this.config.AI_SYSTEM_PROMPT
+              }\nKonteks kontak: ${jid}\n${languageInstruction}`,
+            },
+          ],
+        },
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: latestIncoming }],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.7,
+          maxOutputTokens: 300,
+        },
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+
+    const payload = (await response.json()) as GeminiResponse;
+    if (!response.ok) {
+      throw new Error(
+        `Gemini request failed (${response.status}): ${
+          payload.error?.message ?? "unknown error"
+        }`,
+      );
+    }
+
+    const text = payload.candidates?.[0]?.content?.parts
+      ?.map((part) => part.text ?? "")
+      .join("")
+      .trim();
+
+    if (!text) {
+      throw new Error("Gemini returned an empty response");
+    }
+
+    if (
+      replyLanguage !== "other" &&
+      detectReplyLanguage(text) !== replyLanguage
+    ) {
+      return this.rewriteLanguage(endpoint, text, languageInstruction);
+    }
+
+    return text;
+  }
+
+  private async rewriteLanguage(
+    endpoint: URL,
+    text: string,
+    languageInstruction: string,
+  ) {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [
+            {
+              text: `${languageInstruction}\nTulis ulang kalimat berikut tanpa mengubah maknanya. Jangan tambahkan penjelasan.`,
+            },
+          ],
+        },
+        contents: [{ role: "user", parts: [{ text }] }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 300 },
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const payload = (await response.json()) as GeminiResponse;
+    if (!response.ok) {
+      throw new Error(
+        `Gemini rewrite failed (${response.status}): ${
+          payload.error?.message ?? "unknown error"
+        }`,
+      );
+    }
+    const rewritten = payload.candidates?.[0]?.content?.parts
+      ?.map((part) => part.text ?? "")
+      .join("")
+      .trim();
+    if (!rewritten) {
+      throw new Error("Gemini returned an empty rewrite");
+    }
+    return rewritten;
+  }
+}
+
+const JAVANESE_MARKERS = [
+  "opo",
+  "piye",
+  "kowe",
+  "aku",
+  "ora",
+  "wonge",
+  "wong",
+  "kok",
+  "yo",
+  "lha",
+  "lho",
+  "sik",
+  "wis",
+  "durung",
+  "tenan",
+  "arep",
+  "iso",
+  "ngono",
+  "ngene",
+  "mergo",
+  "nek",
+  "sopo",
+  "endi",
+  "sabar",
+  "sek",
+  "dhewe",
+  "sing",
+  "mung",
+  "nandi",
+  "cangkruk",
+  "jarene",
+  "dudu",
+  "engko",
+  "ben",
+];
+
+export function detectReplyLanguage(text: string): ReplyLanguage {
+  const words = text.toLowerCase().match(/[\p{L}]+/gu) ?? [];
+  const hits = words.filter((word) => JAVANESE_MARKERS.includes(word)).length;
+  if (hits >= 2 || (hits === 1 && /\b(opo|piye|kowe|durung|arep|iso|mergo|ngono|cangkruk)\b/i.test(text))) {
+    return "javanese";
+  }
+  if (/[a-z]/i.test(text)) return "indonesian";
+  return "other";
+}
+
+function languageInstructionFor(language: ReplyLanguage) {
+  if (language === "javanese") {
+    return "KUNCI BAHASA: pesan pengguna adalah Bahasa Jawa. Seluruh jawaban wajib hanya Bahasa Jawa dalam aksara Latin.";
+  }
+  if (language === "indonesian") {
+    return "KUNCI BAHASA MUTLAK: pesan pengguna adalah Bahasa Indonesia. Seluruh kata, frasa, dan jawaban wajib Bahasa Indonesia. DILARANG memakai kata Jawa seperti sing, sopo, piye, opo, kowe, durung, iso, tenan, mergo, nek, sek, wonge, lur, tak, dan dudu.";
+  }
+  return "Gunakan bahasa yang sama dengan pesan pengguna.";
+}

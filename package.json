@@ -1,0 +1,35 @@
+{
+  "name": "websocketik",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WhatsApp personal AI takeover with human-first controls",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun dist/index.js",
+    "build": "bun build src/index.ts --target=bun --outdir=dist",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "bun test"
+  },
+  "engines": {
+    "bun": ">=1.2"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "latest",
+    "dotenv": "latest",
+    "express": "latest",
+    "pino": "latest",
+    "qrcode-terminal": "latest",
+    "ws": "latest",
+    "zod": "latest"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/express": "latest",
+    "@types/node": "latest",
+    "@types/qrcode-terminal": "latest",
+    "@types/ws": "latest",
+    "typescript": "latest"
+  }
+}
