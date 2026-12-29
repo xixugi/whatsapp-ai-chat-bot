@@ -1,5 +1,8 @@
 # WhatsApp AI Chat Bot
 
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub_Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/xixugi)
+[![Donate](https://img.shields.io/badge/Donate-Support_This_Project-ff6b35?logo=heart&logoColor=white)](https://github.com/sponsors/xixugi)
+
 A multi-tenant WhatsApp AI takeover application with a human-first workflow.
 Users control when AI replies, while each account keeps its own WhatsApp
 session, conversations, settings, encrypted Gemini key, and takeover state.
@@ -14,6 +17,16 @@ session, conversations, settings, encrypted Gemini key, and takeover state.
 - [Documentation index](docs/README.md)
 - [English i18n guide](docs/I18N.md)
 - [Indonesian i18n guide](docs/I18N.id.md)
+
+## Support the project
+
+If this project helps you, consider supporting its development:
+
+- [Sponsor on GitHub](https://github.com/sponsors/xixugi)
+- [Make a donation](https://github.com/sponsors/xixugi)
+
+Support helps fund maintenance, security improvements, testing, and new
+features.
 
 README is the quick-start overview. The detailed behavior, API contracts,
 security boundaries, and operational procedures live in the guides above.
