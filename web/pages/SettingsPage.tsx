@@ -7,6 +7,8 @@ import { useI18n } from "../lib/i18n.js";
 import { AccountSettings } from "../components/AccountSettings.js";
 import { activityToLog } from "../lib/activity.js";
 
+type SettingsTab = "account" | "ai" | "rules" | "privacy" | "activity";
+
 const personaTemplate = `Kamu adalah asisten WhatsApp milik [NAMA KAMU].
 
 Peran:
@@ -54,6 +56,7 @@ export function SettingsPage({
   const [allowedJids, setAllowedJids] = useState(settings.allowedJids.join(", "));
   const [busy, setBusy] = useState(false);
   const [privacyBusy, setPrivacyBusy] = useState(false);
+  const [activeTab, setActiveTab] = useState<SettingsTab>("ai");
   const { t } = useI18n();
 
   useEffect(() => {
@@ -95,7 +98,6 @@ export function SettingsPage({
 
   return (
     <section className="flex flex-col gap-6">
-      <AccountSettings user={user} onUserUpdated={onUserUpdated} />
       <div className="flex flex-col justify-between gap-5 xl:flex-row xl:items-end xl:gap-12">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">{t("settingsEyebrow")}</p>
@@ -106,8 +108,34 @@ export function SettingsPage({
         </p>
       </div>
 
-      <form className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_330px]" onSubmit={save}>
+      <div className="tabs tabs-boxed w-full gap-1 overflow-x-auto bg-base-100 p-1.5" role="tablist">
+        {([
+          ["account", t("settingsAccount"), "users"],
+          ["ai", t("settingsAi"), "spark"],
+          ["rules", t("settingsRules"), "settings"],
+          ["privacy", t("settingsPrivacy"), "check"],
+          ["activity", t("workspaceActivity"), "activity"],
+        ] as const).map(([id, label, icon]) => (
+          <button
+            className={`tab shrink-0 gap-2 px-4 ${activeTab === id ? "tab-active" : ""}`}
+            onClick={() => setActiveTab(id)}
+            role="tab"
+            aria-selected={activeTab === id}
+            type="button"
+            key={id}
+          >
+            <Icon name={icon} className="size-4" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "account" ? (
+        <AccountSettings user={user} onUserUpdated={onUserUpdated} />
+      ) : (
+      <form className={`grid items-start gap-4 ${activeTab === "activity" ? "" : "xl:grid-cols-[minmax(0,1fr)_330px]"}`} onSubmit={save}>
         <div className="flex flex-col gap-4">
+          {activeTab === "ai" && (
           <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
         <SectionTitle
           eyebrow="Model & persona"
@@ -180,7 +208,9 @@ export function SettingsPage({
           </label>
         </div>
           </article>
+          )}
 
+          {activeTab === "rules" && (
           <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
             <SectionTitle eyebrow="Limits" title={t("rules")} />
             <div className="mt-7 grid gap-5 md:grid-cols-2">
@@ -199,7 +229,9 @@ export function SettingsPage({
               </label>
             </div>
           </article>
+          )}
 
+          {activeTab === "privacy" && (
           <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
             <SectionTitle eyebrow={t("privacyEyebrow")} title={t("dataPrivacy")} />
             <div className="mt-7 grid gap-5 md:grid-cols-2">
@@ -259,9 +291,12 @@ export function SettingsPage({
               </button>
             </div>
           </article>
+          )}
         </div>
 
+        {activeTab !== "activity" && (
         <aside className="xl:sticky xl:top-24">
+          {activeTab === "rules" && (
           <article className="card card-border bg-base-100 p-5 pb-3 shadow-xs sm:p-6 sm:pb-3">
             <SectionTitle eyebrow={t("behavior")} title={t("autoControls")} />
             <label className="label mt-5 cursor-pointer items-start justify-between gap-4 border-t border-base-200 px-0 py-5">
@@ -273,9 +308,10 @@ export function SettingsPage({
               <input className="toggle toggle-accent" type="checkbox" checked={allowGroups} onChange={(event) => setAllowGroups(event.target.checked)} />
             </label>
           </article>
+          )}
 
-          <div className="mt-4 flex flex-col-reverse gap-3 rounded-box border border-base-300 bg-base-100 p-3 sm:flex-row sm:items-center sm:justify-between">
-            {settings.geminiKeyConfigured && (
+          <div className={`${activeTab === "rules" ? "mt-4" : ""} flex flex-col-reverse gap-3 rounded-box border border-base-300 bg-base-100 p-3 sm:flex-row sm:items-center sm:justify-between`}>
+            {activeTab === "ai" && settings.geminiKeyConfigured && (
               <button
                 className="btn btn-ghost btn-sm text-error"
                 type="button"
@@ -296,14 +332,19 @@ export function SettingsPage({
               {!busy && <Icon name="check" className="size-4" />}
             </button>
           </div>
-          <div className="mt-4">
+        </aside>
+        )}
+
+        {activeTab === "activity" && (
+          <div>
             <WebhookLogPanel
               logs={activity.map(activityToLog)}
               title={t("workspaceActivity")}
             />
           </div>
-        </aside>
+        )}
       </form>
+      )}
     </section>
   );
 }
