@@ -11,8 +11,9 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
     "types": ["bun"],
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "jsx": "react-jsx"
   },
-  "include": ["src", "tests"],
+  "include": ["src", "tests", "web", "vite.config.ts"],
   "exclude": ["dist", "node_modules"]
 }

@@ -1,0 +1,36 @@
+export interface UserRecord {
+  id: string;
+  email: string;
+  displayName: string;
+  passwordHash: string | null;
+  googleSub: string | null;
+}
+
+export interface TenantSettings {
+  geminiApiKeyEncrypted: string | null;
+  geminiModel: string;
+  systemPrompt: string;
+  globalAiEnabled: boolean;
+  autoPauseOnHumanReply: boolean;
+  allowGroups: boolean;
+  messageDebounceMs: number;
+  maxContextMessages: number;
+  allowedJids: string[];
+}
+
+export interface TenantConversation {
+  id: string;
+  jid: string;
+  displayName: string | null;
+  mode: "human" | "ai";
+  manualOverride: boolean;
+  takeoverUntil: string | null;
+  updatedAt: string;
+}
+
+export interface WhatsAppRuntime {
+  status: "disconnected" | "pairing" | "connecting" | "connected";
+  pairingQr: string | null;
+  phoneJid: string | null;
+  lastError: string | null;
+}

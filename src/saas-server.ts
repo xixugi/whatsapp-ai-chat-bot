@@ -1,0 +1,470 @@
+import { rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import path from "node:path";
+import cookieParser from "cookie-parser";
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
+import { z } from "zod";
+import { AuthError, AuthService, publicUser } from "./auth-service.js";
+import type { TenantEncryption } from "./encryption.js";
+import type { SaasConfig } from "./saas-config.js";
+import type { TenantRepository } from "./tenant-repository.js";
+import type { UserRecord } from "./tenant-types.js";
+import { TenantWorkerManager } from "./tenant-worker.js";
+
+type AuthenticatedRequest = Request & { user?: UserRecord };
+type SnapshotListener = (userId: string) => void;
+
+export class SaasServer {
+  private httpServer?: ReturnType<typeof createServer>;
+  private readonly eventClients = new Map<string, Set<Response>>();
+  private readonly loginAttempts = new Map<
+    string,
+    { count: number; resetAt: number }
+  >();
+  private workerManager!: TenantWorkerManager;
+
+  constructor(
+    private readonly repository: TenantRepository,
+    private readonly auth: AuthService,
+    private readonly encryption: TenantEncryption,
+    private readonly config: SaasConfig,
+  ) {}
+
+  async start() {
+    const app = express();
+    app.disable("x-powered-by");
+    app.set("trust proxy", 1);
+    app.use(cookieParser());
+    app.use(express.json({ limit: "32kb" }));
+
+    app.get("/health", async (_request, response) => {
+      await this.repository.health();
+      response.json({ ok: true, service: "whatsapp-ai-chat-bot" });
+    });
+
+    app.use(["/api/auth/register", "/api/auth/login"], this.throttleLogin);
+    app.post("/api/auth/register", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const input = z
+          .object({
+            email: z.string().email().max(254),
+            password: z.string().min(10).max(256),
+            displayName: z.string().trim().min(2).max(80),
+          })
+          .parse(request.body);
+        const user = await this.auth.register(
+          input.email,
+          input.password,
+          input.displayName,
+        );
+        await this.repository.audit(user.id, "user_registered", {}, request.ip);
+        response
+          .status(201)
+          .json({ user: await this.auth.establishSession(response, user) });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/auth/login", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const input = z
+          .object({
+            email: z.string().email().max(254),
+            password: z.string().min(1).max(256),
+          })
+          .parse(request.body);
+        const user = await this.auth.login(input.email, input.password);
+        await this.repository.audit(user.id, "user_login", {}, request.ip);
+        response.json({ user: await this.auth.establishSession(response, user) });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/auth/logout", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        await this.auth.logout(request, response);
+        response.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/auth/google", (_request, response, next) => {
+      try {
+        response.redirect(this.auth.beginGoogleLogin(response));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/auth/google/callback", async (request, response) => {
+      try {
+        const code = z.string().min(1).parse(request.query.code);
+        const user = await this.auth.completeGoogleLogin(
+          code,
+          request,
+          response,
+        );
+        await this.auth.establishSession(response, user);
+        await this.repository.audit(user.id, "google_login", {}, request.ip);
+        response.redirect(`${this.config.APP_URL}/dashboard`);
+      } catch {
+        response.redirect(`${this.config.APP_URL}/?authError=google`);
+      }
+    });
+
+    app.use("/api", async (request, response, next) => {
+      if (
+        request.path.startsWith("/auth/register") ||
+        request.path.startsWith("/auth/login") ||
+        request.path.startsWith("/auth/google") ||
+        request.path.startsWith("/auth/logout")
+      ) {
+        next();
+        return;
+      }
+      const user = await this.auth.authenticate(request);
+      if (!user) {
+        response.status(401).json({ error: "Login diperlukan" });
+        return;
+      }
+      (request as AuthenticatedRequest).user = user;
+      next();
+    });
+
+    app.get("/api/auth/me", (request, response) => {
+      response.json({ user: publicUser(userOf(request)) });
+    });
+
+    app.get("/api/bootstrap", async (request, response, next) => {
+      try {
+        response.json(await this.snapshot(userOf(request).id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get("/api/events", async (request, response, next) => {
+      try {
+        const userId = userOf(request).id;
+        response.setHeader("content-type", "text/event-stream");
+        response.setHeader("cache-control", "no-cache, no-transform");
+        response.setHeader("connection", "keep-alive");
+        response.flushHeaders();
+        const clients = this.eventClients.get(userId) ?? new Set<Response>();
+        clients.add(response);
+        this.eventClients.set(userId, clients);
+        response.write(`data: ${JSON.stringify(await this.snapshot(userId))}\n\n`);
+        const heartbeat = setInterval(() => response.write(": keepalive\n\n"), 25_000);
+        request.on("close", () => {
+          clearInterval(heartbeat);
+          clients.delete(response);
+          if (clients.size === 0) this.eventClients.delete(userId);
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/whatsapp/pair", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        await this.workerManager.ensure(user.id);
+        await this.repository.audit(user.id, "whatsapp_pair_started", {}, request.ip);
+        response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/whatsapp/disconnect", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        await this.workerManager.logout(user.id);
+        await rm(path.join(this.config.WHATSAPP_AUTH_DIR, user.id), {
+          recursive: true,
+          force: true,
+        });
+        await this.repository.setWhatsAppRuntime(user.id, {
+          status: "disconnected",
+          pairingQr: null,
+          phoneJid: null,
+          lastError: null,
+        });
+        await this.repository.audit(user.id, "whatsapp_disconnected", {}, request.ip);
+        this.notify(user.id);
+        response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.put("/api/settings", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const input = z
+          .object({
+            geminiApiKey: z.string().max(2048).optional(),
+            geminiModel: z.string().trim().min(1).max(200).optional(),
+            systemPrompt: z.string().max(8000).optional(),
+            autoPauseOnHumanReply: z.boolean().optional(),
+            allowGroups: z.boolean().optional(),
+            messageDebounceMs: z.number().int().min(0).max(30_000).optional(),
+            maxContextMessages: z.number().int().min(2).max(50).optional(),
+            allowedJids: z
+              .array(z.string().max(120))
+              .max(200)
+              .optional(),
+          })
+          .strict()
+          .parse(request.body);
+        await this.repository.updateSettings(user.id, {
+          geminiApiKeyEncrypted: input.geminiApiKey?.trim()
+            ? this.encryption.encrypt(input.geminiApiKey.trim())
+            : undefined,
+          geminiModel: input.geminiModel,
+          systemPrompt: input.systemPrompt,
+          autoPauseOnHumanReply: input.autoPauseOnHumanReply,
+          allowGroups: input.allowGroups,
+          messageDebounceMs: input.messageDebounceMs,
+          maxContextMessages: input.maxContextMessages,
+          allowedJids: input.allowedJids,
+        });
+        await this.repository.audit(
+          user.id,
+          "settings_updated",
+          { geminiKeyChanged: Boolean(input.geminiApiKey) },
+          request.ip,
+        );
+        this.notify(user.id);
+        response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.delete("/api/settings/api-key", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        await this.repository.clearGeminiKey(user.id);
+        await this.repository.audit(user.id, "gemini_key_deleted", {}, request.ip);
+        this.notify(user.id);
+        response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/takeover", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const { enabled } = z.object({ enabled: z.boolean() }).parse(request.body);
+        await this.repository.setGlobalAi(user.id, enabled);
+        await this.repository.audit(
+          user.id,
+          "global_takeover_changed",
+          { enabled },
+          request.ip,
+        );
+        this.notify(user.id);
+        response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.post("/api/chats/:jid", async (request, response, next) => {
+      try {
+        this.assertBrowserOrigin(request);
+        const user = userOf(request);
+        const jid = request.params.jid;
+        if (!validJid(jid)) {
+          response.status(400).json({ error: "JID WhatsApp tidak valid" });
+          return;
+        }
+        const { enabled } = z.object({ enabled: z.boolean() }).parse(request.body);
+        await this.repository.setConversationMode(user.id, jid, enabled);
+        await this.repository.audit(
+          user.id,
+          "chat_takeover_changed",
+          { jid, enabled },
+          request.ip,
+        );
+        this.notify(user.id);
+        response.json(await this.snapshot(user.id));
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.use(express.static(path.resolve("dist/client")));
+    app.use((_request, response) => {
+      response.sendFile(path.resolve("dist/client/index.html"));
+    });
+    app.use(
+      (
+        error: unknown,
+        _request: Request,
+        response: Response,
+        _next: NextFunction,
+      ) => {
+        if (
+          typeof error === "object" &&
+          error !== null &&
+          "type" in error &&
+          error.type === "entity.parse.failed"
+        ) {
+          response.status(400).json({ error: "Body JSON tidak valid" });
+          return;
+        }
+        if (error instanceof z.ZodError) {
+          response.status(400).json({ error: "Input tidak valid", issues: error.issues });
+          return;
+        }
+        if (error instanceof AuthError) {
+          response.status(error.status).json({ error: error.message });
+          return;
+        }
+        if (isUniqueViolation(error)) {
+          response.status(409).json({ error: "Data sudah digunakan" });
+          return;
+        }
+        console.error(error);
+        response.status(500).json({ error: "Terjadi kesalahan server" });
+      },
+    );
+
+    this.workerManager = new TenantWorkerManager(
+      this.repository,
+      this.encryption,
+      this.config,
+      ((userId) => this.notify(userId)) as SnapshotListener,
+    );
+    if (this.config.START_WHATSAPP_WORKERS) {
+      await this.workerManager.startExisting();
+    }
+
+    const server = createServer(app);
+    this.httpServer = server;
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(this.config.PORT, this.config.HOST, resolve);
+    });
+  }
+
+  async stop() {
+    for (const clients of this.eventClients.values()) {
+      for (const client of clients) client.end();
+    }
+    await this.workerManager?.stop();
+    if (!this.httpServer) return;
+    await new Promise<void>((resolve) =>
+      this.httpServer?.close(() => resolve()),
+    );
+  }
+
+  private async snapshot(userId: string) {
+    const [settings, runtime, conversations] = await Promise.all([
+      this.repository.getSettings(userId),
+      this.repository.getWhatsAppRuntime(userId),
+      this.repository.listConversations(userId),
+    ]);
+    return {
+      settings: {
+        geminiKeyConfigured: Boolean(settings.geminiApiKeyEncrypted),
+        geminiModel: settings.geminiModel,
+        systemPrompt: settings.systemPrompt,
+        globalAiEnabled: settings.globalAiEnabled,
+        autoPauseOnHumanReply: settings.autoPauseOnHumanReply,
+        allowGroups: settings.allowGroups,
+        messageDebounceMs: settings.messageDebounceMs,
+        maxContextMessages: settings.maxContextMessages,
+        allowedJids: settings.allowedJids,
+      },
+      runtime,
+      conversations,
+    };
+  }
+
+  private notify(userId: string) {
+    const clients = this.eventClients.get(userId);
+    if (!clients?.size) return;
+    void this.snapshot(userId)
+      .then((snapshot) => {
+        const payload = `data: ${JSON.stringify(snapshot)}\n\n`;
+        for (const client of clients) client.write(payload);
+      })
+      .catch((error) => console.error("Failed to publish tenant snapshot", error));
+  }
+
+  private assertBrowserOrigin(request: Request) {
+    const origin = request.header("origin");
+    if (!origin) return;
+    if (new URL(origin).origin !== new URL(this.config.APP_URL).origin) {
+      throw new AuthError(403, "Origin tidak diizinkan");
+    }
+  }
+
+  private readonly throttleLogin = (
+    request: Request,
+    response: Response,
+    next: NextFunction,
+  ) => {
+    const key = request.ip ?? "unknown";
+    const now = Date.now();
+    const current = this.loginAttempts.get(key);
+    if (!current || current.resetAt <= now) {
+      this.loginAttempts.set(key, {
+        count: 1,
+        resetAt: now + 15 * 60 * 1000,
+      });
+      next();
+      return;
+    }
+    current.count += 1;
+    if (current.count > 10) {
+      response.setHeader(
+        "retry-after",
+        Math.ceil((current.resetAt - now) / 1000),
+      );
+      response
+        .status(429)
+        .json({ error: "Terlalu banyak percobaan. Coba lagi nanti." });
+      return;
+    }
+    next();
+  };
+}
+
+function userOf(request: Request) {
+  const user = (request as AuthenticatedRequest).user;
+  if (!user) throw new AuthError(401, "Login diperlukan");
+  return user;
+}
+
+function validJid(value: string) {
+  return /^[A-Za-z0-9_.-]+@(s\.whatsapp\.net|lid|g\.us)$/.test(value);
+}
+
+function isUniqueViolation(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "23505"
+  );
+}

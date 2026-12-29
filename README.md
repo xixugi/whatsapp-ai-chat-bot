@@ -1,581 +1,807 @@
 # WhatsApp AI Chat Bot
 
-AI takeover untuk nomor WhatsApp pribadi dengan prinsip **human-first**. Bot ini tidak dirancang untuk membalas sepanjang waktu: AI hanya mengambil alih setelah kamu mengaktifkan mode BRB, dan akan mengembalikan kontrol chat ke manusia ketika kamu membalas secara manual.
+Aplikasi web multi-tenant untuk WhatsApp AI takeover dengan prinsip **human-first**. Setiap akun memiliki login, WhatsApp session, konfigurasi AI, API key, state takeover, QR pairing, dan riwayat percakapan sendiri.
+
+AI tidak membalas sepanjang waktu. Pengguna mengaktifkannya ketika BRB. Ketika pengguna membalas satu chat secara manual, chat tersebut kembali ke mode manual tanpa memengaruhi chat lain.
 
 ## Daftar Isi
 
 - [Fitur](#fitur)
-- [Cara Kerja](#cara-kerja)
-- [Stack Teknologi](#stack-teknologi)
-- [Persyaratan](#persyaratan)
-- [Instalasi](#instalasi)
-- [Konfigurasi](#konfigurasi)
-- [Menjalankan Aplikasi](#menjalankan-aplikasi)
-- [Menghubungkan WhatsApp](#menghubungkan-whatsapp)
-- [Mode Takeover](#mode-takeover)
-- [Command WhatsApp](#command-whatsapp)
+- [Arsitektur](#arsitektur)
+- [Stack](#stack)
+- [Prasyarat](#prasyarat)
+- [Development Lokal](#development-lokal)
+- [Konfigurasi Server](#konfigurasi-server)
+- [Login dan Google OAuth](#login-dan-google-oauth)
+- [Alur Pengguna](#alur-pengguna)
 - [Dashboard](#dashboard)
-- [API Admin](#api-admin)
-- [WebSocket](#websocket)
-- [Persona dan Bahasa](#persona-dan-bahasa)
-- [Struktur Proyek](#struktur-proyek)
-- [Testing dan Build](#testing-dan-build)
+- [Pengaturan AI](#pengaturan-ai)
+- [Perilaku Multi-Tenant](#perilaku-multi-tenant)
+- [API](#api)
+- [Database](#database)
 - [Keamanan](#keamanan)
+- [Deploy ke VPS](#deploy-ke-vps)
 - [Backup dan Recovery](#backup-dan-recovery)
-- [Deployment](#deployment)
+- [Operasi dan Monitoring](#operasi-dan-monitoring)
+- [Scaling](#scaling)
+- [Testing dan Build](#testing-dan-build)
+- [Struktur Proyek](#struktur-proyek)
 - [Troubleshooting](#troubleshooting)
-- [Batasan dan Risiko](#batasan-dan-risiko)
+- [Batasan](#batasan)
 - [Lisensi](#lisensi)
 
 ## Fitur
 
+### Akun dan isolasi
+
+- Registrasi email + password.
+- Login email + password.
+- Login Google OAuth.
+- Session login tersimpan di PostgreSQL.
+- Cookie session `HttpOnly`, `SameSite=Lax`, dan secure di production.
+- QR, auth WhatsApp, pesan, settings, dan takeover diisolasi per user.
+- API key Gemini milik pengguna disimpan terenkripsi AES-256-GCM.
+
+### WhatsApp
+
+- QR pairing langsung di dashboard.
+- Worker Baileys persisten untuk setiap pengguna yang terhubung.
+- Sesi WhatsApp disimpan dalam folder khusus per UUID user.
+- Putuskan/unlink dari dashboard.
+- Reconnect otomatis bila koneksi tidak logout.
+- Chat pribadi didukung.
+- Grup nonaktif secara default.
+- WhatsApp Channel/newsletter diabaikan.
+
+### AI dan takeover
+
 - AI nonaktif secara default.
-- Takeover global melalui `!brb` atau dashboard.
-- Pause global melalui `!back`, `!stop`, atau dashboard.
-- Pause/resume satu chat tanpa memengaruhi chat lain.
-- Balasan manual pemilik otomatis mem-pause AI pada chat terkait.
-- Balasan AI dibatalkan jika pemilik mengambil alih saat AI sedang menyusun respons.
-- Debounce agar beberapa pesan berurutan tidak menghasilkan beberapa balasan terpisah.
-- Konteks percakapan singkat tersimpan secara lokal.
-- Persona santai laki-laki muda 20-an.
-- Bahasa dan dialek mengikuti pesan terbaru.
-- Dukungan bahasa Indonesia santai, bahasa Jawa, bahasa formal, dan bahasa lain.
-- Riwayat lama tidak dipakai untuk mempertahankan bahasa/dialek yang sudah tidak dipakai pengirim.
-- Channel/newsletter WhatsApp diabaikan untuk mencegah error `401`.
-- Grup dinonaktifkan secara default.
-- Whitelist nomor tertentu untuk membatasi cakupan AI.
-- Dashboard lokal dengan pembaruan status real-time melalui WebSocket.
-- Gemini API ditetapkan melalui environment, sehingga model dapat diganti tanpa mengubah kode.
+- Mode BRB global.
+- Pause/resume satu chat.
+- Balasan manual pemilik otomatis mem-pause chat terkait.
+- Balasan AI dibatalkan bila kontrol kembali ke pengguna saat respons sedang dibuat.
+- API key dan model Gemini dikonfigurasi per akun.
+- Persona tambahan per akun.
+- Bahasa pesan terbaru menentukan gaya jawaban.
+- Pencegahan campuran bahasa melalui rewrite sebelum pengiriman.
+- Debounce pesan dan whitelist nomor per akun.
 
-## Cara Kerja
+### Dashboard
 
-1. WhatsApp terhubung melalui Baileys dengan sesi multi-file.
-2. Semua pesan dari chat pribadi diproses lokal.
-3. AI tetap diam ketika mode global belum aktif.
-4. Saat `!brb` dijalankan, state global berubah menjadi aktif.
-5. Pesan masuk dari kontak memenuhi aturan whitelist/grup.
-6. Pesan dikumpulkan selama `MESSAGE_DEBOUNCE_MS`.
-7. Bahasa pesan terbaru dideteksi.
-8. Gemini menerima isi pesan terbaru serta instruksi persona. Riwayat gaya lama tidak dikirim agar tidak memengaruhi bahasa.
-9. Sebelum mengirim hasil, aplikasi memeriksa kembali apakah chat masih berada dalam mode AI.
-10. Balasan manual pemilik mengubah chat menjadi `human`, sehingga AI berhenti untuk chat tersebut.
-11. `!back` menghentikan seluruh takeover.
+- Vite + React.
+- Komponen UI DaisyUI; tidak memakai stylesheet custom.
+- UI login/register.
+- Google OAuth.
+- Status WhatsApp real-time via Server-Sent Events.
+- QR code pairing.
+- Mode BRB global.
+- Daftar chat dan kontrol pause/resume.
+- Settings AI.
+- Pengaturan grup, debounce, whitelist, model, dan persona.
 
-State disimpan atomik ke `STATE_FILE`. Runtime state dan status koneksi didistribusikan ke dashboard melalui WebSocket.
+## Arsitektur
 
-## Stack Teknologi
-
-| Komponen | Teknologi |
-| --- | --- |
-| Runtime dan package manager | Bun 1.2+ |
-| Bahasa | TypeScript |
-| WhatsApp transport | `@whiskeysockets/baileys` |
-| AI cloud | Gemini Developer API |
-| HTTP API | Express |
-| Realtime dashboard | WebSocket |
-| Validasi konfigurasi | Zod |
-| Logging | Pino |
-| Testing | Bun Test |
-
-## Persyaratan
-
-- Bun `1.2` atau lebih baru.
-- Nomor WhatsApp yang dapat dipasangkan sebagai linked device.
-- API key Gemini dari Google AI Studio.
-- Koneksi internet stabil.
-- Komputer/server yang tetap menyala selama bot dibutuhkan.
-
-Periksa Bun:
-
-```powershell
-bun --version
+```text
+Browser (Vite)
+    |
+    | HTTPS + HttpOnly session
+    v
+Caddy reverse proxy
+    |
+    v
+Bun + Express
+    |-- Auth and SaaS REST API
+    |-- SSE status per tenant
+    |-- Tenant worker manager
+    |       `-- 1 Baileys worker per connected user
+    |             `-- Isolated WhatsApp auth directory
+    |
+    |-- PostgreSQL
+    |     |-- users/login_sessions
+    |     |-- tenant_settings encrypted key
+    |     |-- conversations/messages
+    |     `-- whatsapp runtime/audit
+    |
+    `-- Gemini API, BYOK per tenant
 ```
 
-## Instalasi
+PostgreSQL menyimpan metadata dan state. Sesi kriptografis Baileys disimpan di volume filesystem terisolasi per user agar format bawaan Baileys tetap tersimpan tanpa transformasi.
 
-1. Masuk ke folder proyek.
-2. Pasang dependency:
+Satu proses Bun mengelola banyak worker Baileys di VPS. Baileys membutuhkan proses persisten, sehingga serverless function dengan durasi pendek tidak cocok.
+
+## Stack
+
+| Lapisan | Teknologi |
+| --- | --- |
+| Runtime | Bun 1.4+ |
+| Backend | TypeScript + Express |
+| Frontend | Vite + React |
+| UI component | DaisyUI 5 + Tailwind CSS 4 |
+| Database | PostgreSQL 17 |
+| WhatsApp | `@whiskeysockets/baileys` |
+| AI | Gemini Developer API, BYOK |
+| Realtime UI | Server-Sent Events |
+| Reverse proxy | Caddy |
+| Container | Docker Compose |
+| Password hashing | Argon2 |
+| Secret encryption | AES-256-GCM |
+| Validation | Zod |
+| Tests | Bun Test |
+
+## Prasyarat
+
+### Lokal
+
+- Bun `1.2+`.
+- PostgreSQL `14+`, direkomendasikan 17.
+- Node.js tidak diperlukan; proyek memakai Bun.
+
+### Produksi
+
+- VPS Linux 2 GB RAM atau lebih untuk jumlah user awal.
+- Docker Engine + Docker Compose plugin.
+- Domain dan DNS A/AAAA record menuju VPS.
+- Port 80/443 terbuka.
+- Ruang disk persisten untuk PostgreSQL dan sesi WhatsApp.
+
+## Development Lokal
 
 ```powershell
 bun install
-```
-
-3. Salin file environment:
-
-```powershell
 Copy-Item .env.example .env
 ```
 
-4. Isi `GEMINI_API_KEY`.
-5. Ganti `ADMIN_TOKEN` dengan token panjang acak minimal 24 karakter.
-6. Jalankan validasi awal:
+Untuk development, gunakan PostgreSQL lokal. Script berikut meminta password admin
+PostgreSQL melalui input tersembunyi, membuat user/database `wa_bot`, dan menulis
+password aplikasi acak ke `.env`:
 
 ```powershell
-bun run typecheck
-bun test
+bun run dev:db
 ```
 
-Jangan commit file `.env`, folder `auth`, atau folder `data`.
+PostgreSQL lokal harus sudah berjalan pada `127.0.0.1:5432`.
 
-## Konfigurasi
+Jika password role admin `postgres` lupa atau tidak diketahui, buka PowerShell
+sebagai **Administrator** dan jalankan:
 
-| Variabel | Default | Fungsi |
-| --- | --- | --- |
-| `GEMINI_API_KEY` | wajib | API key Gemini. |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model Gemini yang dipanggil. |
-| `HOST` | `127.0.0.1` | Alamat bind dashboard/API. |
-| `PORT` | `3100` | Port dashboard/API. |
-| `ADMIN_TOKEN` | wajib, 24+ karakter | Autentikasi HTTP API dan WebSocket. |
-| `DEFAULT_GLOBAL_AI` | `false` | Status AI saat state baru dibuat. |
-| `AUTO_PAUSE_ON_HUMAN_REPLY` | `true` | Pause per chat saat pemilik membalas manual. |
-| `ALLOW_GROUPS` | `false` | Mengizinkan AI membalas grup. |
-| `MESSAGE_DEBOUNCE_MS` | `1500` | Waktu tunggu sebelum merespons rangkaian pesan. |
-| `MAX_CONTEXT_MESSAGES` | `12` | Jumlah pesan disimpan untuk dashboard/state lokal. |
-| `AI_ALLOWED_JIDS` | kosong | Daftar nomor yang boleh diambil alih. |
-| `TAKEOVER_EXPIRES_SECONDS` | `0` | Masa berlaku takeover chat; `0` berarti tanpa batas. |
-| `AI_SYSTEM_PROMPT` | kosong | Aturan persona tambahan. |
-| `AUTH_DIR` | `auth` | Folder kredensial Baileys. |
-| `STATE_FILE` | `data/state.json` | File state percakapan. |
-| `LOG_LEVEL` | `info` | Level Pino, misalnya `debug`, `info`, atau `warn`. |
+```powershell
+bun run dev:db:reset-password
+bun run dev:db
+```
 
-Contoh whitelist:
+Reset password membuat backup sementara `pg_hba.conf`, hanya membuka koneksi
+localhost selama proses, dan memulihkan konfigurasi autentikasi setelah selesai.
+
+Ubah konfigurasi menjadi:
 
 ```dotenv
-AI_ALLOWED_JIDS=6281234567890@s.whatsapp.net,6289876543210@s.whatsapp.net
+NODE_ENV=development
+HOST=127.0.0.1
+PORT=3100
+APP_URL=http://127.0.0.1:5173
+COOKIE_SECURE=false
+DATABASE_URL=postgres://wa_bot:<password-app-yang-dibuat-script>@127.0.0.1:5432/wa_bot
+MASTER_ENCRYPTION_KEY=<64 karakter hex>
 ```
 
-Jika `AI_ALLOWED_JIDS` kosong, seluruh chat pribadi yang tidak diblokir boleh menerima respons saat BRB aktif. Gunakan whitelist untuk pengujian atau keterbatasan kontrol.
+Buat master key:
 
-Untuk membuat token acak di PowerShell:
+```powershell
+openssl rand -hex 32
+```
+
+Jika `openssl` tidak tersedia, gunakan PowerShell:
 
 ```powershell
 $bytes = New-Object byte[] 32
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 $rng.GetBytes($bytes)
 $rng.Dispose()
-$token = -join ($bytes | ForEach-Object { $_.ToString("x2") })
-$token
+-join ($bytes | ForEach-Object { $_.ToString("x2") })
 ```
 
-Tempel hasilnya ke `ADMIN_TOKEN` tanpa membagikannya.
-
-## Menjalankan Aplikasi
-
-Mode development dengan watch:
+Pastikan PostgreSQL berjalan, lalu:
 
 ```powershell
 bun run dev
 ```
 
-Build dan mode produksi:
-
-```powershell
-bun run build
-bun run start
-```
-
-Dashboard default:
+Buka:
 
 ```text
-http://127.0.0.1:3100
+http://127.0.0.1:5173
 ```
 
-Periksa koneksi:
+Vite mem-proxy `/api` ke backend `127.0.0.1:3100`.
+
+Jalankan backend/frontend terpisah bila perlu:
 
 ```powershell
-curl.exe http://127.0.0.1:3100/health
+bun run dev:server
+bun run dev:web
 ```
 
-Contoh saat terhubung:
+## Konfigurasi Server
 
-```json
-{"ok":true,"whatsappConnected":true}
-```
+### Variabel platform
 
-## Menghubungkan WhatsApp
+| Variabel | Wajib | Fungsi |
+| --- | --- | --- |
+| `DATABASE_URL` | Ya | URL PostgreSQL. |
+| `APP_URL` | Ya | URL publik utama, dipakai CSRF dan OAuth redirect. |
+| `MASTER_ENCRYPTION_KEY` | Ya | 32-byte hex untuk mengenkripsi API key tenant. |
+| `HOST` | Tidak | Default `0.0.0.0`. |
+| `PORT` | Tidak | Default `3100`. |
+| `SESSION_DAYS` | Tidak | Masa login session, default 14 hari. |
+| `COOKIE_SECURE` | Production | `true` ketika memakai HTTPS. |
+| `WHATSAPP_AUTH_DIR` | Tidak | Root volume auth per tenant. |
+| `LOG_LEVEL` | Tidak | Level Pino. |
+| `NODE_ENV` | Ya production | Gunakan `production`. |
 
-1. Pastikan aplikasi berjalan.
-2. Terminal menampilkan QR.
-3. Buka WhatsApp di ponsel.
-4. Buka **Perangkat tertaut**.
-5. Pilih **Tautkan perangkat**.
-6. Scan QR terminal.
-7. Tunggu log `WhatsApp connected`.
+### Google OAuth
 
-Sesi tersimpan di `AUTH_DIR`. Setelah terhubung, restart biasanya tidak memerlukan scan ulang. Jika sesi logout atau rusak, hapus folder sesi secara spesifik lalu pair ulang:
-
-```powershell
-Remove-Item -Path .\auth -Recurse
-```
-
-Lakukan tindakan tersebut hanya jika siap menautkan ulang perangkat.
-
-## Mode Takeover
-
-State setiap chat:
-
-| State | Arti |
+| Variabel | Fungsi |
 | --- | --- |
-| Global nonaktif | AI tidak membalas chat mana pun. |
-| Global aktif, chat `ai` | AI boleh membalas. |
-| Global aktif, chat `human` | AI diam untuk chat tersebut. |
-| Manual reply terdeteksi | Chat otomatis menjadi `human` bila `AUTO_PAUSE_ON_HUMAN_REPLY=true`. |
+| `GOOGLE_CLIENT_ID` | OAuth client ID. |
+| `GOOGLE_CLIENT_SECRET` | OAuth client secret. |
+| `GOOGLE_REDIRECT_URI` | Callback backend, misalnya `https://domain/api/auth/google/callback`. |
 
-Resume satu chat tetap membutuhkan mode global aktif. Artinya, `!resume` tidak dapat membatalkan `!back`.
+Jika ketiganya tidak dikonfigurasi, login email/password tetap bekerja. UI masih menampilkan tombol Google; klik akan menampilkan error konfigurasi dari backend.
 
-Jika `TAKEOVER_EXPIRES_SECONDS` tidak nol, takeover chat dapat berakhir otomatis ketika `shouldAiReply` berikutnya dievaluasi.
+### BYOK
 
-## Command WhatsApp
+Tidak ada `GEMINI_API_KEY` global. Setiap user memasukkan API key Gemini di dashboard. Kunci:
 
-Kirim command dari **Message yourself/chat pribadi sendiri**. Mengirim command melalui chat kontak akan membuat kontak melihat command tersebut.
+1. dikirim melalui HTTPS;
+2. dienkripsi dengan master key;
+3. disimpan sebagai ciphertext di `tenant_settings`;
+4. tidak dikembalikan dalam response API;
+5. didekripsi hanya di worker ketika diperlukan.
 
-| Command | Efek |
-| --- | --- |
-| `!brb` | Mengaktifkan takeover AI global. |
-| `!back` | Mematikan takeover AI global. |
-| `!stop` | Sama seperti `!back`. |
-| `!pause` | Mem-pause chat tempat command diterima. |
-| `!pause 6281234567890` | Mem-pause nomor tertentu. |
-| `!resume` | Melanjutkan AI untuk chat saat ini. |
-| `!resume 6281234567890` | Melanjutkan AI untuk nomor tertentu. |
-| `!status` | Menampilkan status global dan chat. |
+## Login dan Google OAuth
 
-Cara kerja command outgoing tidak boleh dikacaukan dengan pesan dari AI. Aplikasi memberi message ID khusus untuk pesan bot agar pesan outgoing buatan sistem tidak dianggap sebagai jawaban manual pemilik.
+### Email/password
+
+- Registrasi memerlukan email, nama, dan password minimal 10 karakter.
+- Password disimpan sebagai hash Argon2.
+- Email dinormalisasi ke lowercase.
+- Session random 256-bit di cookie; hash token disimpan di database.
+
+### Google
+
+Di Google Cloud Console:
+
+1. Buat OAuth Client tipe **Web application**.
+2. Tambahkan Authorized redirect URI:
+
+```text
+https://domain-anda.com/api/auth/google/callback
+```
+
+3. Isi client ID/secret.
+4. Set `APP_URL` dan `GOOGLE_REDIRECT_URI`.
+5. Rebuild/restart aplikasi.
+
+Jangan isi secret Google di frontend.
+
+## Alur Pengguna
+
+1. Pengguna register/login.
+2. Pengguna membuka Settings dan menyimpan Gemini API key miliknya.
+3. Pengguna menekan **Tampilkan QR**.
+4. Backend membuat worker tenant dan menulis QR ke state pengguna.
+5. Dashboard menerima QR melalui SSE.
+6. Pengguna scan dari **WhatsApp → Perangkat tertaut**.
+7. Status menjadi connected.
+8. Pengguna menekan **Saya BRB — aktifkan AI**.
+9. Pesan masuk diproses sesuai pengaturan akun.
+10. Balasan manual mem-pause chat itu.
+11. Pengguna menekan **Saya kembali — pause semua**.
 
 ## Dashboard
 
-Buka `http://127.0.0.1:3100`, lalu masukkan `ADMIN_TOKEN`.
+### Overview
 
-Dashboard menyediakan:
+- Status koneksi.
+- Mode global.
+- QR pairing.
+- Nomor/JID terhubung.
+- Aksi disconnect.
 
-- status koneksi WhatsApp;
-- status global AI;
-- tombol **Saya BRB — aktifkan AI**;
-- tombol **Saya kembali — pause semua**;
-- daftar percakapan terbaru;
-- tombol pause/resume per chat;
-- pembaruan real-time.
+### Percakapan
 
-Token dashboard disimpan hanya di `sessionStorage` browser. Tutup tab atau sesi browser untuk menghapusnya dari browser saat perangkat tidak lagi digunakan.
+- Nama/kontak yang terakhir terlihat.
+- JID.
+- State AI/manual.
+- Pause/resume per chat.
 
-## API Admin
+### Settings
 
-Semua endpoint `/api` memerlukan header:
+- Gemini key terenkripsi.
+- Model Gemini.
+- Persona tambahan.
+- Debounce.
+- Whitelist JID.
+- Pause otomatis saat pengguna membalas.
+- Aktif/nonaktif grup.
+
+## Pengaturan AI
+
+### Model
+
+Default:
 
 ```text
-x-admin-token: <ADMIN_TOKEN>
+gemini-3.5-flash-lite
 ```
 
-### `GET /health`
+Model dapat diubah per user. Jika model tidak lagi tersedia, update model melalui dashboard.
 
-Endpoint publik untuk health check:
+### Persona
+
+`systemPrompt` pengguna ditambahkan setelah prompt bawaan. Jangan memasukkan:
+
+- password;
+- API key;
+- token;
+- alamat/tindakan sensitif yang tidak boleh diketahui model;
+- data tersembunyi pengguna.
+
+### Bahasa
+
+Bahasa pesan terbaru menjadi penentu utama. Riwayat gaya lama tidak dikirim sebagai konteks bahasa. Jika hasil AI terdeteksi berada dalam dialek berbeda, sistem mencoba satu rewrite sebelum mengirim.
+
+### Identitas
+
+AI tidak mengungkap identitas secara sukarela, tetapi wajib jujur bila kontak bertanya langsung apakah pesan dibalas AI/bot/asisten.
+
+## Perilaku Multi-Tenant
+
+Setiap request menentukan user dari cookie session.
+
+Tenant isolation diterapkan pada query:
+
+- user ID disertakan pada conversation, message, setting, dan audit query;
+- session login hanya dapat mengambil user terkait;
+- route chat memakai session user, bukan user ID dari body;
+- event SSE menyimpan client per user;
+- snapshot hanya dibuat untuk user yang berlangganan;
+- auth folder WhatsApp menggunakan UUID user;
+- encrypted API key milik user tidak pernah disertakan dalam API response.
+
+Jangan jalankan beberapa instance dengan volume `WHATSAPP_AUTH_DIR` yang sama tanpa memastikan worker ownership. Model saat ini dirancang sebagai satu proses aplikasi aktif per set data.
+
+## API
+
+Semua API tenant memakai cookie session. Mutating request dari browser harus berasal dari `APP_URL`.
+
+### Auth
+
+| Endpoint | Method | Body |
+| --- | --- | --- |
+| `/api/auth/register` | POST | `{ email, password, displayName }` |
+| `/api/auth/login` | POST | `{ email, password }` |
+| `/api/auth/logout` | POST | - |
+| `/api/auth/me` | GET | - |
+| `/api/auth/google` | GET | redirect |
+| `/api/auth/google/callback` | GET | OAuth callback |
+
+### Tenant
+
+| Endpoint | Method | Fungsi |
+| --- | --- | --- |
+| `/api/bootstrap` | GET | Snapshot settings/runtime/chat |
+| `/api/events` | GET | SSE update tenant |
+| `/api/whatsapp/pair` | POST | Buat worker dan QR |
+| `/api/whatsapp/disconnect` | POST | Logout dan hapus sesi auth |
+| `/api/settings` | PUT | Update setting |
+| `/api/takeover` | POST | `{ enabled: boolean }` |
+| `/api/chats/:jid` | POST | Pause/resume satu chat |
+
+### Health
 
 ```http
 GET /health
 ```
 
-Respons:
-
 ```json
 {
   "ok": true,
-  "whatsappConnected": true
+  "service": "whatsapp-ai-chat-bot"
 }
 ```
 
-### `GET /api/state`
+Health endpoint tidak mengungkap tenant data.
 
-Mengembalikan state takeover, percakapan, dan status runtime.
+## Database
 
-```powershell
-curl.exe `
-  -H "x-admin-token: TOKEN_ANDA" `
-  http://127.0.0.1:3100/api/state
-```
+Migrasi awal ada di `migrations/001_initial.sql` dan dijalankan otomatis saat startup.
 
-### `POST /api/takeover`
+Tabel:
 
-Aktifkan atau matikan takeover global.
+- `users`
+- `login_sessions`
+- `tenant_settings`
+- `whatsapp_accounts`
+- `conversations`
+- `messages`
+- `audit_events`
 
-```json
-{"enabled": true}
-```
+Migration ini menjalankan `CREATE ... IF NOT EXISTS` dan cocok untuk bootstrap awal. Perubahan production berikutnya sebaiknya dibuat sebagai file migration bernomor baru dan tidak mengubah migration yang sudah diterapkan tanpa strategi migrasi.
 
-### `POST /api/chats/:jid`
+## Keamanan
 
-Pause/resume satu JID.
+### Wajib
 
-```http
-POST /api/chats/6281234567890%40s.whatsapp.net
-Content-Type: application/json
-x-admin-token: TOKEN_ANDA
+- Gunakan HTTPS.
+- `COOKIE_SECURE=true` di production.
+- Jangan gunakan master key contoh.
+- Jangan commit `.env`.
+- Batasi akses folder/volume `whatsapp-auth`.
+- Batasi akses database.
+- Simpan backup PostgreSQL dan `whatsapp-auth` secara terenkripsi.
+- Jangan memakai akun database dengan hak superuser untuk layanan jika tidak perlu.
 
-{"enabled": false}
-```
+### Master encryption key
 
-JID yang didukung:
+`MASTER_ENCRYPTION_KEY` membungkus semua API key tenant. Kehilangan key membuat key AI tersimpan tidak dapat dibaca, tetapi tidak mengubah password atau sesi WhatsApp.
 
-- `...@s.whatsapp.net`;
-- `...@lid`;
-- `...@g.us`, bila grup diaktifkan.
+Rotasi key membutuhkan proses:
 
-Respons error:
+1. backup database;
+2. hentikan write;
+3. dekripsi ciphertext dengan key lama;
+4. enkripsi ulang dengan key baru;
+5. simpan ulang;
+6. aktifkan key baru;
+7. verifikasi setiap tenant.
 
-- `401` — token salah atau tidak ada.
-- `400` — body/JID tidak valid.
-- `500` — kesalahan server internal.
+Jangan mengganti key secara langsung tanpa re-encryption.
 
-## WebSocket
+### Browser
 
-Koneksi:
+- Cookie session `HttpOnly`.
+- State OAuth dibuat acak dan disimpan cookie.
+- Origin mutating request diverifikasi terhadap `APP_URL`.
+- API key tidak pernah muncul kembali pada snapshot.
+
+### Audit
+
+`audit_events` menyimpan:
+
+- register/login;
+- Google login;
+- mulai pairing/disconnect;
+- perubahan setting;
+- takeover global/per chat;
+- health check.
+
+Jangan memasukkan message body atau API key ke metadata audit.
+
+## Deploy ke VPS
+
+### 1. Siapkan DNS
+
+Arahkan domain:
 
 ```text
-ws://127.0.0.1:3100/ws?token=<ADMIN_TOKEN>
+wa.example.com -> IP VPS
 ```
 
-Setelah terautentikasi, WebSocket menerima snapshot JSON:
+Tunggu propagasi.
 
-```json
-{
-  "state": {
-    "globalAiEnabled": false,
-    "takeoverActive": false,
-    "conversations": []
-  },
-  "runtime": {
-    "connected": true,
-    "pairingRequired": false
-  }
+### 2. Clone dan environment
+
+```bash
+git clone <repository-url>
+cd whatsapp-ai-chat-bot
+cp .env.example .env
+```
+
+Isi:
+
+```dotenv
+DOMAIN=wa.example.com
+APP_URL=https://wa.example.com
+POSTGRES_PASSWORD=<password-database-acak>
+MASTER_ENCRYPTION_KEY=<64-hex>
+COOKIE_SECURE=true
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REDIRECT_URI=https://wa.example.com/api/auth/google/callback
+```
+
+`POSTGRES_PASSWORD` wajib untuk Compose dan tidak ada di `.env.example` saat ini; tambahkan nilainya ke `.env` produksi.
+
+Jangan ubah `HOST` container menjadi `127.0.0.1`; Compose menjalankan backend sebagai `0.0.0.0` agar Caddy dapat mengaksesnya.
+
+### 3. Jalankan
+
+```bash
+docker compose up -d --build
+```
+
+Caddy otomatis meminta dan memperbarui sertifikat TLS selama DNS benar dan port 80/443 tersedia.
+
+### 4. Verifikasi
+
+```bash
+docker compose ps
+docker compose logs app --tail=100
+curl https://wa.example.com/health
+```
+
+### 5. Update
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+### Catatan Caddy
+
+Caddyfile:
+
+```caddy
+{$DOMAIN:wa.example.com} {
+  encode zstd gzip
+  reverse_proxy app:3100
 }
 ```
 
-Snapshot berikutnya dikirim ketika state atau status runtime berubah.
+SSE diteruskan secara streaming oleh reverse proxy.
 
-## Persona dan Bahasa
+## Backup dan Recovery
 
-Persona bawaan:
+Backup:
 
-- laki-laki Indonesia umur 20-an;
-- santai dan hangat;
-- tidak memakai gaya customer service;
-- biasanya menjawab 1–3 kalimat;
-- menanggapi cerita sebelum menawarkan pertanyaan lanjutan;
-- mengikuti singkatan, energi, panjang, dan formalitas pesan.
+1. volume PostgreSQL;
+2. volume `whatsapp-auth`;
+3. `.env`, khususnya `MASTER_ENCRYPTION_KEY`;
+4. konfigurasi Caddy.
 
-Bahasa pesan terbaru menjadi sumber utama:
+Contoh dump database:
 
-- pesan Indonesia dibalas Indonesia;
-- pesan Jawa dibalas Jawa Latin;
-- pesan formal dibalas formal;
-- bahasa lain mengikuti bahasa pengirim.
-
-Jika hasil AI terdeteksi memakai bahasa yang berbeda, respons ditulis ulang sebelum dikirim.
-
-Gunakan `AI_SYSTEM_PROMPT` hanya untuk aturan persona tambahan, misalnya:
-
-```dotenv
-AI_SYSTEM_PROMPT=Panggil lawan bicara "bro" hanya kalau gaya pesannya santai. Jangan pernah menjanjikan jadwal.
+```bash
+docker compose exec -T postgres \
+  pg_dump -U wa_bot -d wa_bot > backup.sql
 ```
 
-AI tidak perlu menyebut dirinya bot tanpa ditanya, tetapi harus jujur jika kontak secara langsung menanyakan identitasnya. Jangan mengandalkan sistem untuk memanipulasi pihak lain atau menyamar dalam skema penipuan.
+Restore:
+
+```bash
+docker compose exec -T postgres \
+  psql -U wa_bot -d wa_bot < backup.sql
+```
+
+Untuk auth volume:
+
+```bash
+docker run --rm \
+  -v whatsapp-ai-chat-bot_whatsapp-auth:/source:ro \
+  -v "$PWD/backup":/backup \
+  alpine tar czf /backup/whatsapp-auth.tgz -C /source .
+```
+
+Nama volume aktual dapat dicek dengan:
+
+```bash
+docker volume ls
+```
+
+Enkripsi backup di lokasi terpisah. Jangan upload key dan backup ke tempat yang sama tanpa kontrol.
+
+## Operasi dan Monitoring
+
+Log:
+
+```bash
+docker compose logs -f app
+```
+
+Health:
+
+```bash
+curl -fsS https://wa.example.com/health
+```
+
+Database:
+
+```bash
+docker compose exec postgres pg_isready -U wa_bot -d wa_bot
+```
+
+Audit query contoh:
+
+```sql
+SELECT action, count(*)
+FROM audit_events
+WHERE created_at > now() - interval '24 hours'
+GROUP BY action
+ORDER BY count(*) DESC;
+```
+
+Pantau:
+
+- RAM tiap worker Baileys;
+- jumlah worker aktif;
+- ukuran volume auth;
+- ukuran tabel messages;
+- error Gemini 429;
+- reconnect WhatsApp;
+- ruang disk PostgreSQL.
+
+## Scaling
+
+MVP ini cocok untuk satu container aplikasi. Sebelum menjalankan beberapa container, tambahkan:
+
+- worker ownership/lease;
+- distributed worker registry;
+- Redis/pubsub untuk SSE;
+- queue untuk outbound/reply;
+- shared atau object storage auth state;
+- session affinity/worker migration;
+- per-tenant rate limit dan quota.
+
+Tanpa itu, dua instance dapat membuka sesi WhatsApp tenant yang sama.
+
+Database dapat dipindah ke managed PostgreSQL. Saat worker bertambah banyak, pisahkan container API dan pool worker dengan scheduler tenant-aware.
+
+## Testing dan Build
+
+```powershell
+bun test
+bun run typecheck
+bun run build
+```
+
+Build:
+
+- `dist/client` — bundle Vite;
+- `dist/index.js` — backend Bun.
+
+Tes saat ini meliputi:
+
+- deteksi bahasa Indonesia/Jawa;
+- deteksi output campuran;
+- AES-256-GCM round trip;
+- kegagalan decrypt dengan master key berbeda.
+
+Tambahkan integration test PostgreSQL dan WebSocket/WhatsApp mock sebelum menganggap deployment produksi berskala tinggi.
 
 ## Struktur Proyek
 
 ```text
 .
-├── public/
-│   └── index.html        # Dashboard browser
+├── Caddyfile
+├── Dockerfile
+├── compose.yaml
+├── migrations/
+│   └── 001_initial.sql
 ├── src/
-│   ├── admin-server.ts   # HTTP API, WebSocket, dashboard
-│   ├── config.ts         # Validasi environment
-│   ├── gemini-client.ts  # Prompt, bahasa, rewrite, Gemini API
-│   ├── index.ts          # Entry point dan graceful shutdown
-│   ├── state-store.ts    # Persisted takeover/conversation state
-│   ├── takeover-controller.ts
-│   ├── types.ts
-│   └── whatsapp-bot.ts   # Baileys events, commands, manual takeover
+│   ├── auth-service.ts
+│   ├── database.ts
+│   ├── encryption.ts
+│   ├── gemini-client.ts
+│   ├── index.ts
+│   ├── saas-config.ts
+│   ├── saas-server.ts
+│   ├── tenant-repository.ts
+│   ├── tenant-types.ts
+│   └── tenant-worker.ts
 ├── tests/
-│   ├── gemini-client.test.ts
-│   └── state-store.test.ts
-├── .env.example
-├── bun.lock
-├── package.json
-└── tsconfig.json
+├── web/
+│   ├── components/      # Shell dan komponen UI bersama
+│   ├── hooks/           # State dashboard, SSE, dan actions
+│   ├── lib/             # Format dan navigasi tab
+│   ├── pages/           # Auth, overview, percakapan, settings
+│   ├── App.tsx          # Orkestrator halaman
+│   ├── api.ts
+│   ├── main.tsx
+│   ├── styles.css       # Hanya Tailwind import dan plugin DaisyUI
+│   └── types.ts
+├── vite.config.ts
+└── package.json
 ```
-
-## Testing dan Build
-
-Jalankan semua test:
-
-```powershell
-bun test
-```
-
-Periksa tipe:
-
-```powershell
-bun run typecheck
-```
-
-Buat bundle produksi:
-
-```powershell
-bun run build
-```
-
-Hasil build disimpan di `dist/`.
-
-Saran urutan sebelum deploy:
-
-```powershell
-bun test
-bun run typecheck
-bun run build
-```
-
-## Keamanan
-
-- Biarkan `HOST=127.0.0.1` kecuali dashboard dilindungi reverse proxy terpercaya.
-- Jangan memakai `ADMIN_TOKEN` dari file contoh.
-- Rotasi token jika pernah dibagikan atau masuk log.
-- Jangan commit `.env`.
-- Folder `auth` berisi kredensial perangkat. Perlakukan sebagai rahasia penuh.
-- Folder `data` dapat berisi isi percakapan. Batasi izin filesystem.
-- Jangan membuka port API langsung ke internet.
-- Untuk akses jarak jauh, gunakan tunnel atau reverse proxy dengan HTTPS dan autentikasi tambahan.
-- Gunakan `AI_ALLOWED_JIDS` saat pengujian.
-- Jangan memasukkan rahasia pribadi atau kredensial ke `AI_SYSTEM_PROMPT`.
-- Gemini menerima teks pesan terbaru dan JID kontak. Pastikan pengguna memahami bahwa isi percakapan diproses oleh layanan cloud.
-- Jangan gunakan Baileys untuk spam, penipuan, pengintaian, atau pengiriman massal.
-
-Jika Gemini key bocor, rotasi key di Google AI Studio dan perbarui `.env`.
-
-## Backup dan Recovery
-
-Minimal backup:
-
-```text
-.env
-auth/
-data/state.json
-```
-
-Simpan backup di lokasi terenkripsi. Folder ini sengaja tidak masuk Git.
-
-Untuk recovery:
-
-1. Stop aplikasi.
-2. Restore `.env`, `auth`, dan `data/state.json`.
-3. Jalankan `bun install`.
-4. Jalankan `bun run typecheck`.
-5. Jalankan aplikasi dan cek `/health`.
-
-Jika WhatsApp sudah menghapus linked device atau sesi kredensial rusak, restore mungkin gagal. Hapus hanya folder `auth` dan scan QR ulang.
-
-## Deployment
-
-### Lokal Windows
-
-Gunakan PowerShell terpisah:
-
-```powershell
-bun install
-bun run build
-bun run start
-```
-
-Jalankan proses melalui terminal yang tidak otomatis tertutup. Untuk layanan persistensi, gunakan service manager pilihan yang aman, misalnya NSSM atau Windows Task Scheduler, lalu konfigurasikan working directory ke root proyek dan `bun run start` sebagai perintah.
-
-### Linux Server
-
-Baileys dan Bun harus dijalankan sebagai user non-root. Siapkan systemd service atau process manager, dengan:
-
-- `WorkingDirectory` mengarah ke root proyek;
-- environment disediakan dari `.env` yang tidak dapat dibaca user lain;
-- auto-restart;
-- rotasi log;
-- backup terenkripsi `auth/` dan `data/`;
-- monitoring `GET /health`.
-
-Pastikan admin server tidak publik secara langsung bila tidak ada lapisan proteksi.
 
 ## Troubleshooting
 
-### Port sudah dipakai
+### Vite `ECONNABORTED` saat menyimpan
 
-Pesan:
+Ini biasanya terjadi ketika backend Bun restart saat file development berubah.
+Request `PUT` settings memiliki retry sekali karena penyimpanannya idempotent.
+Proxy Vite juga menggunakan timeout 120 detik. Tunggu backend kembali sehat lalu
+periksa notifikasi di dashboard sebelum mengulang simpan.
 
-```text
-Failed to start server. Is port ... in use?
-```
+### Panduan styling frontend
 
-Ganti `PORT` ke port kosong, misalnya `3100` atau `4173`, lalu restart aplikasi.
+Gunakan komponen DaisyUI dan utility Tailwind langsung pada JSX. Jangan menambah:
 
-Cek listener di Windows:
+- selector CSS custom;
+- file component stylesheet;
+- inline `style`;
+- tema manual per komponen.
+
+Tema global dikonfigurasi di `web/styles.css` melalui plugin DaisyUI. Saat membuat UI baru, pilih komponen DaisyUI yang tersedia terlebih dahulu, misalnya `card`, `btn`, `alert`, `input`, `badge`, `tabs`, `drawer`, `navbar`, atau `table`.
+
+### Backend gagal: konfigurasi `.env`
+
+Jalankan:
 
 ```powershell
-Get-NetTCPConnection -LocalPort 3100 -State Listen |
-  Select-Object LocalAddress, LocalPort, OwningProcess
+bun src/index.ts
 ```
 
-### `ADMIN_TOKEN must contain at least 24 characters`
+Penyebab umum:
 
-Token terlalu pendek. Buat token baru minimal 24 karakter lalu restart aplikasi.
+- `DATABASE_URL` bukan URL PostgreSQL;
+- master key bukan tepat 64 karakter hex;
+- `APP_URL` tidak absolute;
+- Google redirect URI tidak valid.
 
-### WhatsApp tidak terhubung
+### `ECONNREFUSED` PostgreSQL
 
-- Pastikan ponsel online.
-- Pastikan linked device tidak dikeluarkan dari WhatsApp.
-- Cek log koneksi.
-- Jika status `loggedOut`, hapus folder `auth` secara sengaja dan scan QR kembali.
+- Pastikan PostgreSQL berjalan.
+- Pastikan hostname `postgres` digunakan di container.
+- Untuk development host langsung, gunakan `127.0.0.1`.
+- Periksa password/database.
 
-### AI tidak menjawab
+### QR tidak muncul
 
-Cek:
+- Klik **Tampilkan QR**.
+- Cek log `app`.
+- Pastikan `WHATSAPP_AUTH_DIR` writable.
+- Pastikan SSE `/api/events` tidak diblok proxy.
+- Hapus sesi lama hanya jika pengguna memang ingin pair ulang.
 
-1. `globalAiEnabled` harus `true`.
-2. Chat tidak dalam mode manual.
-3. JID kontak tidak diblok whitelist.
-4. Sumber pesan bukan `@newsletter`.
-5. `GEMINI_API_KEY` valid.
-6. Model `GEMINI_MODEL` masih tersedia.
-7. Kuota Gemini belum habis.
-8. `/health` menunjukkan WhatsApp terhubung.
+### WhatsApp tidak reconnect
 
-### `AI reply failed`
+- Jika linked device logout, server tidak akan reconnect ke sesi yang dicabut.
+- Putuskan/unlink dari dashboard lalu pair ulang.
+- Jangan menggunakan nomor yang sama dengan dua container aktif.
 
-Logger harus menampilkan `error.message` setelah error diserialisasi. Kategori umum:
+### Gemini tidak menjawab
 
-- `401/403` dari Gemini: key tidak valid atau tidak punya akses.
-- `404`: model tidak tersedia; update `GEMINI_MODEL`.
-- `429`: kuota atau rate limit.
-- timeout: jaringan lambat, Gemini tidak merespons, atau endpoint bermasalah.
+- Cek key sudah tersimpan.
+- Cek model masih tersedia.
+- Cek quota/rate limit.
+- Cek mode global aktif.
+- Cek chat tidak dalam mode manual.
+- Cek whitelist JID.
+- Cek pesan bukan channel/newsletter.
 
-### Pesan tidak kembali ke mode AI setelah balasan manual
+### Error `401 received error in ack`
 
-Ini disengaja. Setelah kamu membalas manual, AI tetap diam pada chat tersebut sampai chat di-`!resume`, resume dari dashboard, atau takeover global di-reset.
+Status ini sering berasal dari percobaan reply ke WhatsApp Channel/newsletter. Aplikasi terbaru mengabaikan `@newsletter`.
 
-### Log `received error in ack` dengan status `401`
+### Google OAuth gagal
 
-Pastikan JID bukan `@newsletter`. Aplikasi versi saat ini mengabaikan WhatsApp Channel/newsletter karena channel tidak mengizinkan reply biasa.
+- Pastikan redirect URI persis sama.
+- `APP_URL` harus memakai HTTPS production.
+- Cek cookie secure dan reverse proxy.
+- Cek Google OAuth consent screen/publish status.
 
-### Bahasa percakapan salah
+### Port terpakai
 
-Deteksi mengikuti pesan kontak terbaru. Pastikan proses runtime telah restart/reload. Jangan bergantung pada bahasa riwayat lama; kirim pesan terbaru dalam gaya yang diinginkan.
+Ubah bind host:
 
-## Batasan dan Risiko
+```dotenv
+PORT=4173
+```
 
-- Baileys adalah integrasi WhatsApp Web tidak resmi, bukan WhatsApp Business/Cloud API.
-- Nomor dapat terkena rate limit, pembatasan linked device, atau blokir.
-- Tidak ada jaminan free-tier Gemini selalu gratis atau selalu memiliki model yang sama.
-- Gemini memproses teks pesan terbaru dan JID kontak melalui layanan cloud.
-- Respons AI dapat salah dan perlu pengawasan.
-- State hanya disimpan dalam satu file JSON; proyek ini bukan database multi-instance.
-- Menjalankan lebih dari satu instance yang memakai folder `auth` yang sama tidak disarankan.
-- Command dari perangkat harus dikirim secara disengaja; AI bukan pengganti keputusan hukum, finansial, medis, atau tindakan sensitif.
+Lalu sesuaikan Vite proxy dan Caddy hanya jika menjalankan di luar Compose. Compose sebaiknya tetap memakai internal port `3100`.
 
-Jika memerlukan kanal resmi, dukungan bisnis, uptime SLA, atau deployment multi-instance, migrasikan ke WhatsApp Cloud API dan database bersama.
+## Batasan
+
+- Baileys bukan WhatsApp Cloud API resmi.
+- Nomor dapat terkena batasan atau blokir oleh WhatsApp.
+- Free tier Gemini mengikuti kuota dan ketersediaan model provider.
+- Satu proses aplikasi tidak cocok untuk jumlah tenant tanpa kapasitas monitoring.
+- Multi-instance aktif membutuhkan koordinasi worker tambahan.
+- Respons AI tetap dapat salah dan perlu pengawasan pengguna.
+- Jangan gunakan proyek untuk spam, impersonasi penipuan, phishing, atau pengiriman massal.
+- Untuk produk komersial, tambahkan terms/privacy, consent, retention policy, akun deletion, billing/quota, abuse prevention, rate limit terdistribusi, dan dukungan pengguna.
 
 ## Lisensi
 
-MIT. Lihat file `LICENSE`.
+MIT. Lihat `LICENSE`.

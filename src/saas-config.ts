@@ -1,0 +1,27 @@
+import "dotenv/config";
+import { z } from "zod";
+
+const booleanSchema = z
+  .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
+  .transform((value) => value === true || value === "true" || value === "1");
+
+const schema = z.object({
+  DATABASE_URL: z.string().url("DATABASE_URL must be a valid PostgreSQL URL"),
+  APP_URL: z.string().url("APP_URL must be an absolute public URL"),
+  HOST: z.string().min(1).default("0.0.0.0"),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3100),
+  MASTER_ENCRYPTION_KEY: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, "MASTER_ENCRYPTION_KEY must be 32 bytes in hex"),
+  SESSION_DAYS: z.coerce.number().int().min(1).max(90).default(14),
+  START_WHATSAPP_WORKERS: booleanSchema.default(true),
+  COOKIE_SECURE: booleanSchema.default(false),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_REDIRECT_URI: z.string().url().optional(),
+  WHATSAPP_AUTH_DIR: z.string().min(1).default("data/whatsapp-auth"),
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+});
+
+export const saasConfig = schema.parse(process.env);
+export type SaasConfig = typeof saasConfig;

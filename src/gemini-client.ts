@@ -1,5 +1,10 @@
-import type { AppConfig } from "./config.js";
 import type { ConversationMessage } from "./types.js";
+
+export interface GeminiConfig {
+  GEMINI_API_KEY: string;
+  GEMINI_MODEL: string;
+  AI_SYSTEM_PROMPT: string;
+}
 
 interface GeminiCandidate {
   content?: {
@@ -39,7 +44,7 @@ Jangan mengaku secara faktual sebagai pemilik nomor, mengarang pengalaman pribad
 Jika tidak yakin tentang sesuatu, katakan dengan natural dan jangan mengarang.`;
 
 export class GeminiClient {
-  constructor(private readonly config: AppConfig) {}
+  constructor(private readonly config: GeminiConfig) {}
 
   async reply(jid: string, messages: ConversationMessage[]) {
     const latestIncoming = [...messages]

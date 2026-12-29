@@ -1,35 +1,33 @@
 import pino from "pino";
-import { config } from "./config.js";
-import { AdminServer } from "./admin-server.js";
-import { GeminiClient } from "./gemini-client.js";
-import { StateStore } from "./state-store.js";
-import { TakeoverController } from "./takeover-controller.js";
-import { WhatsAppBot } from "./whatsapp-bot.js";
+import { AuthService } from "./auth-service.js";
+import { Database } from "./database.js";
+import { TenantEncryption } from "./encryption.js";
+import { saasConfig } from "./saas-config.js";
+import { SaasServer } from "./saas-server.js";
+import { TenantRepository } from "./tenant-repository.js";
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
 
 async function main() {
-  const store = await StateStore.load(
-    config.STATE_FILE,
-    config.DEFAULT_GLOBAL_AI,
+  const database = new Database(saasConfig);
+  await database.migrate();
+  const repository = new TenantRepository(database.pool);
+  const encryption = new TenantEncryption(saasConfig.MASTER_ENCRYPTION_KEY);
+  const auth = new AuthService(repository, saasConfig);
+  const server = new SaasServer(repository, auth, encryption, saasConfig);
+  await server.start();
+  logger.info(
+    { host: saasConfig.HOST, port: saasConfig.PORT },
+    "WhatsApp AI Chat Bot started",
   );
-  const takeover = new TakeoverController(store, config);
-  const gemini = new GeminiClient(config);
-  const bot = new WhatsAppBot(store, takeover, gemini, config, logger);
-  const admin = new AdminServer(store, takeover, bot, config);
-
-  await admin.start();
-  logger.info({ address: admin.getAddress() }, "Admin dashboard started");
-  await bot.start();
 
   let stopping = false;
   const stop = async () => {
     if (stopping) return;
     stopping = true;
-    await Promise.allSettled([bot.stop(), admin.stop()]);
+    await Promise.allSettled([server.stop(), database.close()]);
     process.exit(0);
   };
-
   process.once("SIGINT", () => void stop());
   process.once("SIGTERM", () => void stop());
 }

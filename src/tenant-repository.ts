@@ -1,0 +1,377 @@
+import type { Pool } from "pg";
+import type {
+  TenantConversation,
+  TenantSettings,
+  UserRecord,
+  WhatsAppRuntime,
+} from "./tenant-types.js";
+
+export class TenantRepository {
+  constructor(private readonly pool: Pool) {}
+
+  async createUser(email: string, displayName: string, passwordHash: string) {
+    const result = await this.pool.query<UserRecord>(
+      `INSERT INTO users(email, display_name, password_hash)
+       VALUES ($1, $2, $3)
+       RETURNING id, email, display_name AS "displayName",
+         password_hash AS "passwordHash", google_sub AS "googleSub"`,
+      [email.toLowerCase(), displayName.trim(), passwordHash],
+    );
+    const user = result.rows[0];
+    if (!user) throw new Error("Failed to create user");
+    await this.initializeTenant(user.id);
+    return user;
+  }
+
+  async findUserByEmail(email: string) {
+    const result = await this.pool.query<UserRecord>(
+      `SELECT id, email, display_name AS "displayName",
+        password_hash AS "passwordHash", google_sub AS "googleSub"
+       FROM users WHERE email = $1`,
+      [email.toLowerCase()],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async findUserById(id: string) {
+    const result = await this.pool.query<UserRecord>(
+      `SELECT id, email, display_name AS "displayName",
+        password_hash AS "passwordHash", google_sub AS "googleSub"
+       FROM users WHERE id = $1`,
+      [id],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async upsertGoogleUser(email: string, displayName: string, googleSub: string) {
+    const result = await this.pool.query<UserRecord>(
+      `INSERT INTO users(email, display_name, google_sub)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (email) DO UPDATE
+         SET google_sub = EXCLUDED.google_sub,
+             display_name = EXCLUDED.display_name,
+             updated_at = now()
+       RETURNING id, email, display_name AS "displayName",
+         password_hash AS "passwordHash", google_sub AS "googleSub"`,
+      [email.toLowerCase(), displayName, googleSub],
+    );
+    const user = result.rows[0];
+    if (!user) throw new Error("Failed to authenticate Google user");
+    await this.initializeTenant(user.id);
+    return user;
+  }
+
+  async createSession(userId: string, tokenHash: string, expiresAt: Date) {
+    const result = await this.pool.query<{ id: string }>(
+      `INSERT INTO login_sessions(user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3) RETURNING id`,
+      [userId, tokenHash, expiresAt],
+    );
+    return result.rows[0]?.id;
+  }
+
+  async findSessionUser(tokenHash: string) {
+    const result = await this.pool.query<UserRecord>(
+      `SELECT u.id, u.email, u.display_name AS "displayName",
+        u.password_hash AS "passwordHash", u.google_sub AS "googleSub"
+       FROM login_sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = $1 AND s.expires_at > now()`,
+      [tokenHash],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  deleteSession(tokenHash: string) {
+    return this.pool.query("DELETE FROM login_sessions WHERE token_hash = $1", [
+      tokenHash,
+    ]);
+  }
+
+  async getSettings(userId: string): Promise<TenantSettings> {
+    await this.initializeTenant(userId);
+    const result = await this.pool.query<TenantSettings>(
+      `SELECT gemini_api_key_encrypted AS "geminiApiKeyEncrypted",
+        gemini_model AS "geminiModel", system_prompt AS "systemPrompt",
+        global_ai_enabled AS "globalAiEnabled",
+        auto_pause_on_human_reply AS "autoPauseOnHumanReply",
+        allow_groups AS "allowGroups",
+        message_debounce_ms AS "messageDebounceMs",
+        max_context_messages AS "maxContextMessages",
+        allowed_jids AS "allowedJids"
+       FROM tenant_settings WHERE user_id = $1`,
+      [userId],
+    );
+    const settings = result.rows[0];
+    if (!settings) throw new Error("Tenant settings not found");
+    return settings;
+  }
+
+  updateSettings(
+    userId: string,
+    values: {
+      geminiApiKeyEncrypted?: string | null;
+      geminiModel?: string;
+      systemPrompt?: string;
+      globalAiEnabled?: boolean;
+      autoPauseOnHumanReply?: boolean;
+      allowGroups?: boolean;
+      messageDebounceMs?: number;
+      maxContextMessages?: number;
+      allowedJids?: string[];
+    },
+  ) {
+    return this.pool.query(
+      `UPDATE tenant_settings SET
+        gemini_api_key_encrypted = COALESCE($2, gemini_api_key_encrypted),
+        gemini_model = COALESCE($3, gemini_model),
+        system_prompt = COALESCE($4, system_prompt),
+        global_ai_enabled = COALESCE($5, global_ai_enabled),
+        auto_pause_on_human_reply = COALESCE($6, auto_pause_on_human_reply),
+        allow_groups = COALESCE($7, allow_groups),
+        message_debounce_ms = COALESCE($8, message_debounce_ms),
+        max_context_messages = COALESCE($9, max_context_messages),
+        allowed_jids = COALESCE($10, allowed_jids),
+        updated_at = now()
+       WHERE user_id = $1`,
+      [
+        userId,
+        values.geminiApiKeyEncrypted,
+        values.geminiModel,
+        values.systemPrompt,
+        values.globalAiEnabled,
+        values.autoPauseOnHumanReply,
+        values.allowGroups,
+        values.messageDebounceMs,
+        values.maxContextMessages,
+        values.allowedJids,
+      ],
+    );
+  }
+
+  clearGeminiKey(userId: string) {
+    return this.pool.query(
+      `UPDATE tenant_settings
+       SET gemini_api_key_encrypted=NULL, updated_at=now()
+       WHERE user_id=$1`,
+      [userId],
+    );
+  }
+
+  async setGlobalAi(userId: string, enabled: boolean) {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "UPDATE tenant_settings SET global_ai_enabled=$2, updated_at=now() WHERE user_id=$1",
+        [userId, enabled],
+      );
+      if (!enabled) {
+        await client.query(
+          "UPDATE conversations SET mode='human', manual_override=true, takeover_until=NULL, updated_at=now() WHERE user_id=$1",
+          [userId],
+        );
+      } else {
+        await client.query(
+          "UPDATE conversations SET mode='ai', manual_override=false, takeover_until=NULL, updated_at=now() WHERE user_id=$1",
+          [userId],
+        );
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async getConversation(userId: string, jid: string) {
+    const result = await this.pool.query<TenantConversation>(
+      `INSERT INTO conversations(user_id, jid, mode, manual_override)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, jid) DO UPDATE SET updated_at = conversations.updated_at
+       RETURNING id, jid, display_name AS "displayName", mode,
+         manual_override AS "manualOverride",
+         takeover_until::text AS "takeoverUntil",
+         updated_at::text AS "updatedAt"`,
+      [
+        userId,
+        jid,
+        (await this.getSettings(userId)).globalAiEnabled ? "ai" : "human",
+        !(await this.getSettings(userId)).globalAiEnabled,
+      ],
+    );
+    const conversation = result.rows[0];
+    if (!conversation) throw new Error("Failed to get conversation");
+    return conversation;
+  }
+
+  async setConversationMode(userId: string, jid: string, enabled: boolean) {
+    await this.getConversation(userId, jid);
+    await this.pool.query(
+      `UPDATE conversations
+       SET mode=$3, manual_override=$4, takeover_until=NULL, updated_at=now()
+       WHERE user_id=$1 AND jid=$2`,
+      [userId, jid, enabled ? "ai" : "human", !enabled],
+    );
+  }
+
+  async touchConversation(
+    userId: string,
+    jid: string,
+    values: { displayName?: string; lastHumanAt?: Date; lastAiAt?: Date },
+  ) {
+    const conversation = await this.getConversation(userId, jid);
+    await this.pool.query(
+      `UPDATE conversations SET display_name=COALESCE($3, display_name),
+        last_human_at=COALESCE($4, last_human_at),
+        last_ai_at=COALESCE($5, last_ai_at), updated_at=now()
+       WHERE user_id=$1 AND jid=$2`,
+      [userId, jid, values.displayName, values.lastHumanAt, values.lastAiAt],
+    );
+    return conversation.id;
+  }
+
+  async recordMessage(
+    userId: string,
+    jid: string,
+    role: "contact" | "owner" | "ai",
+    body: string,
+  ) {
+    const conversation = await this.getConversation(userId, jid);
+    await this.pool.query(
+      "INSERT INTO messages(user_id, conversation_id, role, body) VALUES ($1,$2,$3,$4)",
+      [userId, conversation.id, role, body],
+    );
+    await this.pool.query(
+      "UPDATE conversations SET updated_at=now() WHERE id=$1",
+      [conversation.id],
+    );
+  }
+
+  listConversations(userId: string) {
+    return this.pool
+      .query<TenantConversation>(
+        `SELECT id, jid, display_name AS "displayName", mode,
+          manual_override AS "manualOverride",
+          takeover_until::text AS "takeoverUntil",
+          updated_at::text AS "updatedAt"
+         FROM conversations WHERE user_id=$1
+         ORDER BY updated_at DESC LIMIT 100`,
+        [userId],
+      )
+      .then((result) => result.rows);
+  }
+
+  async canAiReply(userId: string, jid: string) {
+    const result = await this.pool.query<{ allowed: boolean }>(
+      `SELECT (
+        s.global_ai_enabled
+        AND c.mode = 'ai'
+        AND NOT c.manual_override
+        AND (c.takeover_until IS NULL OR c.takeover_until > now())
+      ) AS allowed
+      FROM tenant_settings s
+      JOIN conversations c ON c.user_id=s.user_id AND c.jid=$2
+      WHERE s.user_id=$1`,
+      [userId, jid],
+    );
+    return result.rows[0]?.allowed ?? false;
+  }
+
+  async getMessages(userId: string, jid: string, limit: number) {
+    const result = await this.pool.query<{
+      role: "contact" | "owner" | "ai";
+      text: string;
+      timestamp: string;
+    }>(
+      `SELECT m.role, m.body AS text, m.created_at::text AS timestamp
+       FROM messages m
+       JOIN conversations c ON c.id=m.conversation_id
+       WHERE c.user_id=$1 AND c.jid=$2
+       ORDER BY m.created_at DESC LIMIT $3`,
+      [userId, jid, limit],
+    );
+    return result.rows.reverse();
+  }
+
+  async setWhatsAppRuntime(userId: string, runtime: Partial<WhatsAppRuntime>) {
+    await this.initializeTenant(userId);
+    await this.pool.query(
+      `UPDATE whatsapp_accounts SET
+        status=CASE WHEN $2 THEN $3 ELSE status END,
+        pairing_qr=CASE WHEN $4 THEN $5 ELSE pairing_qr END,
+        phone_jid=CASE WHEN $6 THEN $7 ELSE phone_jid END,
+        last_error=CASE WHEN $8 THEN $9 ELSE last_error END,
+        connected_at=CASE WHEN $2 AND $3='connected' THEN now() ELSE connected_at END,
+        updated_at=now()
+       WHERE user_id=$1`,
+      [
+        userId,
+        runtime.status !== undefined,
+        runtime.status,
+        runtime.pairingQr !== undefined,
+        runtime.pairingQr,
+        runtime.phoneJid !== undefined,
+        runtime.phoneJid,
+        runtime.lastError !== undefined,
+        runtime.lastError,
+      ],
+    );
+  }
+
+  async getWhatsAppRuntime(userId: string): Promise<WhatsAppRuntime> {
+    await this.initializeTenant(userId);
+    const result = await this.pool.query<WhatsAppRuntime>(
+      `SELECT status, pairing_qr AS "pairingQr",
+        phone_jid AS "phoneJid", last_error AS "lastError"
+       FROM whatsapp_accounts WHERE user_id=$1`,
+      [userId],
+    );
+    return (
+      result.rows[0] ?? {
+        status: "disconnected",
+        pairingQr: null,
+        phoneJid: null,
+        lastError: null,
+      }
+    );
+  }
+
+  audit(
+    userId: string | null,
+    action: string,
+    metadata: Record<string, unknown>,
+    ipAddress?: string,
+  ) {
+    return this.pool.query(
+      `INSERT INTO audit_events(user_id, action, metadata, ip_address)
+       VALUES ($1,$2,$3,$4)`,
+      [userId, action, metadata, ipAddress ?? null],
+    );
+  }
+
+  async health() {
+    await this.pool.query("SELECT 1");
+  }
+
+  async listLinkedUserIds() {
+    const result = await this.pool.query<{ userId: string }>(
+      `SELECT user_id AS "userId" FROM whatsapp_accounts
+       WHERE status <> 'disconnected' OR phone_jid IS NOT NULL`,
+    );
+    return result.rows.map((row) => row.userId);
+  }
+
+  private async initializeTenant(userId: string) {
+    await this.pool.query(
+      `INSERT INTO tenant_settings(user_id) VALUES ($1) ON CONFLICT DO NOTHING`,
+      [userId],
+    );
+    await this.pool.query(
+      `INSERT INTO whatsapp_accounts(user_id) VALUES ($1) ON CONFLICT DO NOTHING`,
+      [userId],
+    );
+  }
+}

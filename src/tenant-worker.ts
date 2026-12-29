@@ -1,0 +1,398 @@
+import path from "node:path";
+import {
+  Browsers,
+  DisconnectReason,
+  generateMessageIDV2,
+  jidNormalizedUser,
+  makeWASocket,
+  useMultiFileAuthState,
+  type WAMessage,
+  type WASocket,
+} from "@whiskeysockets/baileys";
+import pino from "pino";
+import type { TenantEncryption } from "./encryption.js";
+import { GeminiClient } from "./gemini-client.js";
+import type { SaasConfig } from "./saas-config.js";
+import type { TenantRepository } from "./tenant-repository.js";
+import type { WhatsAppRuntime } from "./tenant-types.js";
+
+const sentMessageIds = new Set<string>();
+
+export class TenantWorker {
+  private socket?: WASocket;
+  private reconnectTimer?: ReturnType<typeof setTimeout>;
+  private stopped = false;
+  private readonly pending = new Map<string, string[]>();
+  private readonly debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private runtime: WhatsAppRuntime = {
+    status: "disconnected",
+    pairingQr: null,
+    phoneJid: null,
+    lastError: null,
+  };
+
+  constructor(
+    readonly userId: string,
+    private readonly repository: TenantRepository,
+    private readonly encryption: TenantEncryption,
+    private readonly config: SaasConfig,
+    private readonly onUpdate: (userId: string, runtime: WhatsAppRuntime) => void,
+    private readonly logger = pino({ level: process.env.LOG_LEVEL ?? "info" }),
+  ) {}
+
+  async start() {
+    this.stopped = false;
+    if (!this.socket) await this.connect();
+  }
+
+  async stop() {
+    this.stopped = true;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    for (const timer of this.debounceTimers.values()) clearTimeout(timer);
+    this.socket?.end(new Error("Worker stopped"));
+    this.socket = undefined;
+    await this.setRuntime({ status: "disconnected", pairingQr: null });
+  }
+
+  async logout() {
+    if (this.socket) {
+      try {
+        await this.socket.logout();
+      } catch {
+        this.logger.warn({ userId: this.userId }, "WhatsApp logout request failed");
+      }
+    }
+    await this.stop();
+  }
+
+  getStatus() {
+    return { ...this.runtime };
+  }
+
+  private async connect() {
+    const authDirectory = path.join(
+      this.config.WHATSAPP_AUTH_DIR,
+      this.userId,
+    );
+    const { state, saveCreds } = await useMultiFileAuthState(authDirectory);
+    const socket = makeWASocket({
+      auth: state,
+      browser: Browsers.ubuntu("Chrome"),
+      logger: this.logger.child({ component: "baileys", userId: this.userId }),
+      syncFullHistory: false,
+      markOnlineOnConnect: false,
+    });
+    this.socket = socket;
+    socket.ev.on("creds.update", saveCreds);
+    socket.ev.on("connection.update", async (update) => {
+      if (update.qr) {
+        await this.setRuntime({
+          status: "pairing",
+          pairingQr: update.qr,
+          lastError: null,
+        });
+      }
+      if (update.connection === "open") {
+        await this.setRuntime({
+          status: "connected",
+          pairingQr: null,
+          phoneJid: socket.user?.id ?? null,
+          lastError: null,
+        });
+      }
+      if (update.connection === "close") {
+        const statusCode = (
+          update.lastDisconnect?.error as
+            | { output?: { statusCode?: number } }
+            | undefined
+        )?.output?.statusCode;
+        const reconnect = statusCode !== DisconnectReason.loggedOut;
+        await this.setRuntime({
+          status: "disconnected",
+          pairingQr: null,
+          lastError: update.lastDisconnect?.error?.message ?? null,
+        });
+        this.socket = undefined;
+        if (reconnect && !this.stopped) {
+          this.reconnectTimer = setTimeout(
+            () => void this.connect().catch((error) => this.logWorkerError(error)),
+            3_000,
+          );
+        }
+      }
+    });
+    socket.ev.on("messages.upsert", ({ messages, type }) => {
+      if (type === "notify") {
+        void this.handleMessages(messages).catch((error) =>
+          this.logWorkerError(error),
+        );
+      }
+    });
+  }
+
+  private async handleMessages(messages: WAMessage[]) {
+    for (const message of messages) {
+      const jid = message.key.remoteJid
+        ? jidNormalizedUser(message.key.remoteJid)
+        : undefined;
+      const text = extractText(message);
+      if (!jid || !text || jid === "status@broadcast") continue;
+
+      if (message.key.fromMe) {
+        await this.handleOutgoing(message, jid, text);
+      } else {
+        await this.handleIncoming(message, jid, text);
+      }
+    }
+  }
+
+  private async handleOutgoing(message: WAMessage, jid: string, text: string) {
+    if (message.key.id && sentMessageIds.delete(message.key.id)) return;
+    if (text.startsWith("!")) {
+      await this.handleCommand(jid, text);
+      return;
+    }
+    await this.repository.touchConversation(this.userId, jid, {
+      lastHumanAt: new Date(),
+    });
+    await this.repository.recordMessage(this.userId, jid, "owner", text);
+    const settings = await this.repository.getSettings(this.userId);
+    if (
+      settings.autoPauseOnHumanReply &&
+      (await this.repository.canAiReply(this.userId, jid))
+    ) {
+      await this.repository.setConversationMode(this.userId, jid, false);
+    }
+    this.emitRuntime();
+  }
+
+  private async handleIncoming(message: WAMessage, jid: string, text: string) {
+    const settings = await this.repository.getSettings(this.userId);
+    if (jid.endsWith("@newsletter")) return;
+    if (jid.endsWith("@g.us") && !settings.allowGroups) return;
+    if (
+      !jid.endsWith("@s.whatsapp.net") &&
+      !jid.endsWith("@lid") &&
+      !jid.endsWith("@g.us")
+    ) {
+      return;
+    }
+    if (settings.allowedJids.length > 0 && !settings.allowedJids.includes(jid)) {
+      return;
+    }
+
+    await this.repository.touchConversation(this.userId, jid, {
+      displayName: message.pushName ?? undefined,
+    });
+    await this.repository.recordMessage(this.userId, jid, "contact", text);
+    this.emitRuntime();
+    if (!(await this.repository.canAiReply(this.userId, jid))) return;
+
+    const queued = this.pending.get(jid) ?? [];
+    queued.push(text);
+    this.pending.set(jid, queued);
+    const existing = this.debounceTimers.get(jid);
+    if (existing) clearTimeout(existing);
+    this.debounceTimers.set(
+      jid,
+      setTimeout(
+        () =>
+          void this.generateReply(jid).catch(async (error) => {
+            await this.setRuntime({
+              lastError: error instanceof Error ? error.message : String(error),
+            });
+            this.logWorkerError(error);
+          }),
+        settings.messageDebounceMs,
+      ),
+    );
+  }
+
+  private async generateReply(jid: string) {
+    this.debounceTimers.delete(jid);
+    this.pending.delete(jid);
+    if (!(await this.repository.canAiReply(this.userId, jid))) return;
+    if (!this.socket || this.runtime.status !== "connected") {
+      throw new Error("WhatsApp is not connected");
+    }
+    const settings = await this.repository.getSettings(this.userId);
+    if (!settings.geminiApiKeyEncrypted) {
+      throw new Error("Gemini API key belum dikonfigurasi di Settings");
+    }
+    const client = new GeminiClient({
+      GEMINI_API_KEY: this.encryption.decrypt(settings.geminiApiKeyEncrypted),
+      GEMINI_MODEL: settings.geminiModel,
+      AI_SYSTEM_PROMPT: settings.systemPrompt,
+    });
+    const context = await this.repository.getMessages(
+      this.userId,
+      jid,
+      settings.maxContextMessages,
+    );
+    await this.socket.sendPresenceUpdate("composing", jid);
+    const response = await client.reply(
+      jid,
+      context.map((message) => ({
+        ...message,
+        timestamp: Date.parse(message.timestamp),
+      })),
+    );
+    if (!(await this.repository.canAiReply(this.userId, jid))) return;
+    await this.sendBotMessage(jid, response);
+    await this.repository.recordMessage(this.userId, jid, "ai", response);
+    await this.repository.touchConversation(this.userId, jid, {
+      lastAiAt: new Date(),
+    });
+    await this.setRuntime({ lastError: null });
+    this.emitRuntime();
+  }
+
+  private async handleCommand(jid: string, raw: string) {
+    const [command = "", rawTarget = ""] = raw.trim().split(/\s+/, 2);
+    const target = rawTarget ? normalizeJid(rawTarget) : jid;
+    if (command === "!brb") {
+      await this.repository.setGlobalAi(this.userId, true);
+      await this.sendBotMessage(jid, "Mode BRB aktif. Balasan akan diteruskan sementara.");
+    } else if (command === "!back" || command === "!stop") {
+      await this.repository.setGlobalAi(this.userId, false);
+      await this.sendBotMessage(jid, "Kamu kembali. Seluruh takeover dihentikan.");
+    } else if (command === "!pause") {
+      await this.repository.setConversationMode(this.userId, target, false);
+      await this.sendBotMessage(jid, `AI dipause untuk ${target}.`);
+    } else if (command === "!resume") {
+      const settings = await this.repository.getSettings(this.userId);
+      await this.sendBotMessage(
+        jid,
+        settings.globalAiEnabled
+          ? `AI dilanjutkan untuk ${target}.`
+          : "Aktifkan mode BRB dulu dengan !brb.",
+      );
+      if (settings.globalAiEnabled) {
+        await this.repository.setConversationMode(this.userId, target, true);
+      }
+    } else if (command === "!status") {
+      const settings = await this.repository.getSettings(this.userId);
+      const canReply = await this.repository.canAiReply(this.userId, target);
+      await this.sendBotMessage(
+        jid,
+        `Status global: ${settings.globalAiEnabled ? "AI aktif" : "manual"}\nChat ini: ${canReply ? "AI" : "manual"}`,
+      );
+    } else {
+      return;
+    }
+    this.emitRuntime();
+  }
+
+  private async sendBotMessage(jid: string, text: string) {
+    const socket = this.socket;
+    if (!socket) throw new Error("WhatsApp socket is unavailable");
+    const messageId = generateMessageIDV2(socket.user?.id);
+    sentMessageIds.add(messageId);
+    try {
+      return await socket.sendMessage(jid, { text }, { messageId });
+    } catch (error) {
+      sentMessageIds.delete(messageId);
+      throw error;
+    } finally {
+      setTimeout(() => sentMessageIds.delete(messageId), 60_000).unref();
+    }
+  }
+
+  private async setRuntime(update: Partial<WhatsAppRuntime>) {
+    this.runtime = { ...this.runtime, ...update };
+    await this.repository.setWhatsAppRuntime(this.userId, update);
+    this.emitRuntime();
+  }
+
+  private emitRuntime() {
+    this.onUpdate(this.userId, this.getStatus());
+  }
+
+  private logWorkerError(error: unknown) {
+    this.logger.error(
+      {
+        userId: this.userId,
+        error:
+          error instanceof Error
+            ? { name: error.name, message: error.message, stack: error.stack }
+            : String(error),
+      },
+      "Tenant worker failed",
+    );
+  }
+}
+
+export class TenantWorkerManager {
+  private readonly workers = new Map<string, TenantWorker>();
+
+  constructor(
+    private readonly repository: TenantRepository,
+    private readonly encryption: TenantEncryption,
+    private readonly config: SaasConfig,
+    private readonly listener: (userId: string) => void,
+  ) {}
+
+  async startExisting() {
+    for (const userId of await this.repository.listLinkedUserIds()) {
+      await this.ensure(userId);
+    }
+  }
+
+  async ensure(userId: string) {
+    let worker = this.workers.get(userId);
+    if (!worker) {
+      worker = new TenantWorker(
+        userId,
+        this.repository,
+        this.encryption,
+        this.config,
+        (id) => this.listener(id),
+      );
+      this.workers.set(userId, worker);
+      await worker.start();
+    }
+    return worker;
+  }
+
+  async logout(userId: string) {
+    await this.workers.get(userId)?.logout();
+    this.workers.delete(userId);
+  }
+
+  getStatus(userId: string) {
+    return (
+      this.workers.get(userId)?.getStatus() ?? {
+        status: "disconnected",
+        pairingQr: null,
+        phoneJid: null,
+        lastError: null,
+      }
+    );
+  }
+
+  async stop() {
+    await Promise.all([...this.workers.values()].map((worker) => worker.stop()));
+    this.workers.clear();
+  }
+}
+
+function normalizeJid(value: string) {
+  if (/@(s\.whatsapp\.net|lid|g\.us)$/.test(value)) return value;
+  const digits = value.replace(/\D/g, "");
+  return digits ? `${digits}@s.whatsapp.net` : value;
+}
+
+function extractText(message: WAMessage) {
+  const content = message.message;
+  if (!content) return "";
+  return (
+    content.conversation ??
+    content.extendedTextMessage?.text ??
+    content.ephemeralMessage?.message?.conversation ??
+    content.ephemeralMessage?.message?.extendedTextMessage?.text ??
+    content.imageMessage?.caption ??
+    content.videoMessage?.caption ??
+    content.documentMessage?.caption ??
+    ""
+  ).trim();
+}

@@ -1,0 +1,4 @@
+{$DOMAIN:wa.example.com} {
+  encode zstd gzip
+  reverse_proxy app:3100
+}

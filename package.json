@@ -6,9 +6,15 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "dev": "bun --watch src/index.ts",
+    "dev": "concurrently -k -n server,web \"bun --watch src/index.ts\" \"vite --host 127.0.0.1\"",
+    "dev:db": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-local-db.ps1",
+    "dev:db:reset-password": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/reset-local-postgres.ps1",
+    "dev:server": "bun --watch src/index.ts",
+    "dev:web": "vite --host 127.0.0.1",
     "start": "bun dist/index.js",
-    "build": "bun build src/index.ts --target=bun --outdir=dist",
+    "build": "vite build && bun build src/index.ts --target=bun --outdir=dist",
+    "build:server": "bun build src/index.ts --target=bun --outdir=dist",
+    "build:web": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "bun test"
   },
@@ -16,20 +22,36 @@
     "bun": ">=1.2"
   },
   "dependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
     "@whiskeysockets/baileys": "latest",
+    "argon2": "^0.45.3",
+    "cookie-parser": "^1.4.7",
     "dotenv": "latest",
     "express": "latest",
+    "pg": "^8.23.1",
     "pino": "latest",
     "qrcode-terminal": "latest",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.6",
     "ws": "latest",
     "zod": "latest"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "^1.5.0",
+    "@types/cookie-parser": "^1.4.10",
     "@types/express": "latest",
     "@types/node": "latest",
+    "@types/pg": "^8.23.1",
     "@types/qrcode-terminal": "latest",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@types/ws": "latest",
+    "concurrently": "^10.1.0",
+    "daisyui": "^5.8.3",
+    "tailwindcss": "^4.3.5",
     "typescript": "latest"
   }
 }
