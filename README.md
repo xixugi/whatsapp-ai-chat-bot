@@ -141,6 +141,9 @@ bun run dev:web
 | `GOOGLE_CLIENT_SECRET` | Google login | OAuth client secret |
 | `GOOGLE_REDIRECT_URI` | Google login | Backend OAuth callback |
 | `WHATSAPP_AUTH_DIR` | No | Per-tenant WhatsApp auth root |
+| `VAPID_PUBLIC_KEY` | Web Push | Public Web Push subscription key |
+| `VAPID_PRIVATE_KEY` | Web Push | Private Web Push server key |
+| `VAPID_SUBJECT` | Web Push | Contact email or HTTPS URL |
 
 Generate the encryption key:
 
@@ -149,6 +152,8 @@ openssl rand -hex 32
 ```
 
 Do not commit `.env`, API keys, OAuth secrets, or the master encryption key.
+Web Push setup and verification are documented in the
+[operations guide](docs/OPERATIONS.md#web-push).
 
 ## Authentication
 

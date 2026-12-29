@@ -39,6 +39,8 @@ VAPID_PUBLIC_KEY=<web-push-public-key>
 VAPID_PRIVATE_KEY=<web-push-private-key>
 ```
 
+## Web Push
+
 Generate Web Push keys with:
 
 ```bash
@@ -47,6 +49,34 @@ bunx web-push generate-vapid-keys
 
 VAPID is optional. Without it, in-app notifications continue to work while
 browser push remains unavailable.
+
+`VAPID_SUBJECT` identifies the operator responsible for push delivery. Use a
+real contact address or an HTTPS application URL:
+
+```dotenv
+VAPID_SUBJECT=mailto:admin@example.com
+```
+
+or:
+
+```dotenv
+VAPID_SUBJECT=https://wabot.example.com
+```
+
+It does not need to match `EMAIL_FROM`. Do not put a display name or raw email
+without the `mailto:` prefix in this variable.
+
+After setting the values, recreate the application container:
+
+```bash
+docker compose up -d --force-recreate app
+```
+
+Verify push by opening the dashboard over HTTPS, allowing browser notifications,
+and selecting the notification enable action. Trigger a review, AI failure, or
+WhatsApp disconnect. The subscription is stored per user in
+`push_subscriptions`; a provider response of `404` or `410` removes the expired
+subscription automatically.
 
 Deploy:
 
