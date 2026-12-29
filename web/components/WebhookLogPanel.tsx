@@ -26,7 +26,7 @@ export function WebhookLogPanel({
   return (
     <article className="card card-border bg-base-100 shadow-xs">
       <div className="card-body gap-4 p-5">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="grid size-9 place-items-center rounded-box bg-accent/10 text-accent">
               <Braces aria-hidden="true" className="size-4" />
@@ -57,10 +57,10 @@ export function WebhookLogPanel({
               const StateIcon = state.icon;
               return (
                 <div className="py-4 first:pt-0 last:pb-0" key={log.id}>
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-start gap-2.5">
                     <StateIcon
                       aria-hidden="true"
-                      className={`size-4 ${
+                      className={`mt-0.5 size-4 shrink-0 ${
                         log.status === "success"
                           ? "text-success"
                           : log.status === "warning"
@@ -68,15 +68,19 @@ export function WebhookLogPanel({
                             : "text-error"
                       }`}
                     />
-                    <span className="font-mono text-xs font-semibold">{log.event}</span>
-                    <span className={`badge badge-soft badge-sm ${state.badge}`}>
+                    <div className="min-w-0 flex-1">
+                      <span className="block break-all font-mono text-[11px] font-semibold">
+                        {log.event}
+                      </span>
+                      <time className="mt-1 block font-mono text-[9px] text-base-content/35">
+                        {log.createdAt}
+                      </time>
+                    </div>
+                    <span className={`badge badge-soft badge-xs shrink-0 ${state.badge}`}>
                       {state.label}
                     </span>
-                    <time className="ml-auto font-mono text-[10px] text-base-content/35">
-                      {log.createdAt}
-                    </time>
                     {log.latencyMs !== undefined && (
-                      <span className="font-mono text-[10px] text-accent">
+                      <span className="shrink-0 font-mono text-[10px] text-accent">
                         {log.latencyMs} ms
                       </span>
                     )}
