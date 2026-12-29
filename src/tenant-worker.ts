@@ -22,6 +22,7 @@ export class TenantWorker {
   private socket?: WASocket;
   private reconnectTimer?: ReturnType<typeof setTimeout>;
   private stopped = false;
+  private intentionalLogout = false;
   private readonly pending = new Map<string, string[]>();
   private readonly debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private runtime: WhatsAppRuntime = {
@@ -55,6 +56,8 @@ export class TenantWorker {
   }
 
   async logout() {
+    this.stopped = true;
+    this.intentionalLogout = true;
     if (this.socket) {
       try {
         await this.socket.logout();
@@ -63,6 +66,7 @@ export class TenantWorker {
       }
     }
     await this.stop();
+    this.intentionalLogout = false;
   }
 
   getStatus() {
@@ -75,10 +79,20 @@ export class TenantWorker {
       this.userId,
     );
     const { state, saveCreds } = await useMultiFileAuthState(authDirectory);
+    const shouldSuppressLogoutError = () => this.intentionalLogout;
+    const baileysLogger = pino({
+      level: process.env.LOG_LEVEL ?? "info",
+      hooks: {
+        logMethod(args, method, level) {
+          if (shouldSuppressLogoutError() && level >= 50) return;
+          method.apply(this, args);
+        },
+      },
+    }).child({ component: "baileys", userId: this.userId });
     const socket = makeWASocket({
       auth: state,
       browser: Browsers.ubuntu("Chrome"),
-      logger: this.logger.child({ component: "baileys", userId: this.userId }),
+      logger: baileysLogger,
       syncFullHistory: false,
       markOnlineOnConnect: false,
     });
@@ -107,13 +121,17 @@ export class TenantWorker {
             | undefined
         )?.output?.statusCode;
         const reconnect = statusCode !== DisconnectReason.loggedOut;
+        const expectedLogout =
+          this.intentionalLogout || this.stopped || statusCode === DisconnectReason.loggedOut;
         await this.setRuntime({
           status: "disconnected",
           pairingQr: null,
-          lastError: update.lastDisconnect?.error?.message ?? null,
+          lastError: expectedLogout
+            ? null
+            : update.lastDisconnect?.error?.message ?? null,
         });
         this.socket = undefined;
-        if (reconnect && !this.stopped) {
+        if (reconnect && !expectedLogout) {
           this.reconnectTimer = setTimeout(
             () => void this.connect().catch((error) => this.logWorkerError(error)),
             3_000,
