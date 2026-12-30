@@ -917,7 +917,7 @@ export class TenantRepository {
         c.jid,c.display_name AS "displayName"
        FROM escalations e
        LEFT JOIN conversations c ON c.id=e.conversation_id
-       WHERE e.user_id=$1
+       WHERE e.user_id=$1 AND e.status='open'
        ORDER BY e.created_at DESC LIMIT 200`,
       [userId],
     );
@@ -934,6 +934,15 @@ export class TenantRepository {
        SET status=$3,resolved_at=now()
        WHERE user_id=$1 AND id=$2`,
       [userId, id, status],
+    );
+  }
+
+  async resolveEscalationsByType(userId: string, type: string) {
+    await this.pool.query(
+      `UPDATE escalations
+       SET status='handled',resolved_at=now()
+       WHERE user_id=$1 AND type=$2 AND status='open'`,
+      [userId, type],
     );
   }
 

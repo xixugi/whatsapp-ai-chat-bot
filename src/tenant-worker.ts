@@ -147,6 +147,17 @@ export class TenantWorker {
       if (update.connection === "open") {
         const reconnectAttempts = this.reconnectAttempts;
         this.reconnectAttempts = 0;
+        try {
+          await this.repository.resolveEscalationsByType(
+            this.userId,
+            "whatsapp",
+          );
+        } catch (error) {
+          this.logger.error(
+            { userId: this.userId, error },
+            "Failed to resolve WhatsApp escalations",
+          );
+        }
         await this.recordActivity("whatsapp_connected", { reconnectAttempts });
         await this.setRuntime({
           status: "connected",

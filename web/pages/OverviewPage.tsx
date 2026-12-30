@@ -143,7 +143,7 @@ export function OverviewPage({
               {snapshot.settings.globalAiEnabled ? t("aiWatching") : t("aiWaiting")}
             </span>
           </div>
-          <ApprovalEscalationPanel />
+          <ApprovalEscalationPanel connectionStatus={snapshot.runtime.status} />
           <div className="my-10">
             <h3 className="max-w-2xl text-4xl font-medium leading-[1.08] tracking-[-0.04em] xl:text-5xl">
               {snapshot.settings.globalAiEnabled

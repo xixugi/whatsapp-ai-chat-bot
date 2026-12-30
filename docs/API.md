@@ -167,7 +167,7 @@ Playground body:
 | --- | --- | --- |
 | GET | `/api/notifications` | `{ items }`, newest 100 |
 | POST | `/api/notifications/:id/read` | marks read and returns `204` |
-| GET | `/api/escalations` | list escalation inbox items |
+| GET | `/api/escalations` | list open escalation inbox items |
 | POST | `/api/escalations/:id/resolve` | mark handled or ignored |
 | GET | `/api/push/key` | return Web Push availability and public key |
 | POST | `/api/push/subscribe` | save a browser PushSubscription |

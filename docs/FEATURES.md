@@ -197,7 +197,9 @@ The escalation inbox collects events requiring action:
 - sensitive message review;
 - WhatsApp disconnect.
 
-Items can be marked handled or ignored.
+The inbox only shows open items, and resolved items disappear automatically.
+WhatsApp disconnect escalations are also marked handled when the connection
+returns.
 
 ## Web Push
 

@@ -4,7 +4,11 @@ import { useI18n } from "../lib/i18n.js";
 import type { AiDraft, Escalation } from "../types.js";
 import { SectionTitle } from "./SectionTitle.js";
 
-export function ApprovalEscalationPanel() {
+export function ApprovalEscalationPanel({
+  connectionStatus,
+}: {
+  connectionStatus: "disconnected" | "pairing" | "connecting" | "connected";
+}) {
   const { t } = useI18n();
   const [drafts, setDrafts] = useState<AiDraft[]>([]);
   const [escalations, setEscalations] = useState<Escalation[]>([]);
@@ -22,7 +26,7 @@ export function ApprovalEscalationPanel() {
 
   useEffect(() => {
     void load().catch((caught) => setError(caught instanceof Error ? caught.message : String(caught)));
-  }, []);
+  }, [connectionStatus]);
 
   async function resolveDraft(id: string, action: "approve" | "reject") {
     await api(`/api/ai-drafts/${id}/resolve`, {
@@ -67,10 +71,10 @@ export function ApprovalEscalationPanel() {
         </div>
       </article>
       <article className="card card-border bg-base-100 p-5 shadow-xs sm:p-7">
-        <SectionTitle eyebrow={t("requiresAttention")} title={t("escalationInbox")} action={<span className="badge badge-warning badge-soft">{escalations.filter((item) => item.status === "open").length}</span>} />
+        <SectionTitle eyebrow={t("requiresAttention")} title={t("escalationInbox")} action={<span className="badge badge-warning badge-soft">{escalations.length}</span>} />
         <div className="mt-6 flex max-h-[520px] flex-col gap-2 overflow-auto">
           {escalations.map((item) => (
-            <div className={`rounded-box border p-3 ${item.status === "open" ? "border-warning/30 bg-warning/5" : "border-base-300 opacity-55"}`} key={item.id}>
+            <div className="rounded-box border border-warning/30 bg-warning/5 p-3" key={item.id}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <strong className="block text-xs">{item.title}</strong>
@@ -79,12 +83,10 @@ export function ApprovalEscalationPanel() {
                 <span className="badge badge-ghost badge-xs">{item.type}</span>
               </div>
               <p className="mt-2 text-[10px] leading-4 text-base-content/55">{item.detail}</p>
-              {item.status === "open" && (
-                <div className="mt-3 flex justify-end gap-2">
-                  <button className="btn btn-ghost btn-xs" onClick={() => void resolveEscalation(item.id, "ignored")} type="button">{t("ignore")}</button>
-                  <button className="btn btn-accent btn-soft btn-xs" onClick={() => void resolveEscalation(item.id, "handled")} type="button">{t("handled")}</button>
-                </div>
-              )}
+              <div className="mt-3 flex justify-end gap-2">
+                <button className="btn btn-ghost btn-xs" onClick={() => void resolveEscalation(item.id, "ignored")} type="button">{t("ignore")}</button>
+                <button className="btn btn-accent btn-soft btn-xs" onClick={() => void resolveEscalation(item.id, "handled")} type="button">{t("handled")}</button>
+              </div>
             </div>
           ))}
           {escalations.length === 0 && <p className="py-8 text-center text-xs text-base-content/40">{t("noEscalations")}</p>}
