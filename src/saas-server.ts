@@ -308,7 +308,7 @@ export class SaasServer {
       this.limit(30, 15 * 60 * 1000, "settings"),
     );
     app.use(
-      ["/api/privacy/message-history", "/api/account/export", "/api/account"],
+      ["/api/privacy/message-history", "/api/account"],
       this.limit(10, 15 * 60 * 1000, "privacy"),
     );
     app.use(
@@ -1059,20 +1059,6 @@ export class SaasServer {
         );
         this.notify(user.id);
         response.json(await this.snapshot(user.id));
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.get("/api/account/export", async (request, response, next) => {
-      try {
-        const user = userOf(request);
-        await this.repository.audit(user.id, "account_data_exported", {}, request.ip);
-        response.setHeader(
-          "content-disposition",
-          `attachment; filename="wabot-export-${user.id}.json"`,
-        );
-        response.json(await this.repository.exportTenantData(user.id));
       } catch (error) {
         next(error);
       }

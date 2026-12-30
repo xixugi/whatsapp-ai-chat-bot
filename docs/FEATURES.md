@@ -9,7 +9,7 @@
 - Change passwords and revoke all existing sessions.
 - Edit display name and choose/upload an avatar.
 - List active login sessions with user agent, IP, creation, and last-seen data.
-- Revoke one session, export workspace data, or permanently delete an account.
+- Revoke one session or permanently delete an account.
 
 Super Admin accounts cannot self-delete from the user account screen.
 

@@ -122,34 +122,6 @@ export function AccountSettings({
     }
   }
 
-  async function exportData() {
-    setBusy(true);
-    setError("");
-    try {
-      const response = await fetch("/api/account/export", {
-        credentials: "same-origin",
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(payload.error ?? `HTTP ${response.status}`);
-      }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `wabot-export-${new Date().toISOString().slice(0, 10)}.json`;
-      link.click();
-      URL.revokeObjectURL(url);
-      setMessage(t("dataExported"));
-    } catch (caught) {
-      setError(messageOf(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function deleteAccount() {
     if (!confirm(t("deleteAccountConfirm"))) return;
     setBusy(true);
@@ -326,9 +298,6 @@ export function AccountSettings({
           <p className="mt-1 text-[10px] leading-4 text-base-content/40">{t("dataControlsHelp")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => void exportData()} type="button">
-            {t("exportData")}
-          </button>
           <button className="btn btn-error btn-soft btn-sm" disabled={busy || user.isSuperAdmin} onClick={() => void deleteAccount()} type="button">
             {t("deleteAccount")}
           </button>

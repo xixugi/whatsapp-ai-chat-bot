@@ -60,7 +60,6 @@ Tenant options:
 
 - 7, 30, 90, or 365-day message retention;
 - delete all message history immediately;
-- export stored workspace data;
 - permanently delete the tenant account;
 - delete/review per-conversation activity.
 

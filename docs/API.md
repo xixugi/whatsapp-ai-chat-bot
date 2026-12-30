@@ -152,7 +152,6 @@ Playground body:
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
 | DELETE | `/api/privacy/message-history` | none | deletes all stored tenant messages |
-| GET | `/api/account/export` | none | downloadable JSON export |
 | DELETE | `/api/account` | `{ "confirm": true }` | deletes current non-admin account |
 | PUT | `/api/account/profile` | profile fields | `{ user }` |
 | PUT | `/api/account/password` | `{ currentPassword, newPassword }` | `204` |
@@ -206,7 +205,7 @@ Limits are process-local and keyed by authenticated user or IP:
 | Login/OTP paths | 10 / 15 minutes |
 | WhatsApp pair/disconnect | 12 / 15 minutes |
 | Settings/Gemini test | 30 / 15 minutes |
-| Privacy/account export/delete | 10 / 15 minutes |
+| Privacy/account deletion | 10 / 15 minutes |
 | Conversations/admin users | 120 / minute |
 | Knowledge/playground | 60 / 15 minutes |
 
